@@ -1,5 +1,7 @@
 import {
-  BLOCK0_LAYOUT,
+  ALL_LOTS,
+  ALL_STREETS,
+  type FacadeStyle,
   isSafeHttpUrl,
   SLUG_REGEX,
   STORE_NAME_MAX_LENGTH,
@@ -36,15 +38,19 @@ export function CreateStoreModal() {
   const activeModal = useSessionStore((state) => state.activeModal);
   const authUser = useSessionStore((state) => state.authUser);
   const townStores = useSessionStore((state) => state.townStores);
-  const reservedLotIndices = useSessionStore((state) => state.reservedLotIndices);
+  const reservedLotKeys = useSessionStore((state) => state.reservedLotKeys);
+  const unlockedBlocks = useSessionStore((state) => state.unlockedBlocks);
   const preselectedLotIndex = useSessionStore((state) => state.preselectedLotIndex);
+  const preselectedStreetId = useSessionStore((state) => state.preselectedStreetId);
   const openModal = useSessionStore((state) => state.openModal);
   const closeModal = useSessionStore((state) => state.closeModal);
   const markLotReserved = useSessionStore((state) => state.markLotReserved);
   const applyTownState = useSessionStore((state) => state.applyTownState);
   const setFounderStoresCount = useSessionStore((state) => state.setFounderStoresCount);
 
+  const [streetId, setStreetId] = useState<string>(STREET_1_ID);
   const [lotIndex, setLotIndex] = useState<number | null>(null);
+  const [facadeStyle, setFacadeStyle] = useState<FacadeStyle>('brick');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -74,27 +80,46 @@ export function CreateStoreModal() {
     setErrorMsg(null);
     setCreatedStoreName(null);
 
+    const targetStreet = preselectedStreetId ?? STREET_1_ID;
+    setStreetId(targetStreet);
+    setFacadeStyle(
+      targetStreet === 'ia-dados' || targetStreet === 'financas-ops' ? 'corporate_tower' : 'brick',
+    );
+
+    const streetLots = ALL_LOTS.filter((l) => l.streetId === targetStreet);
     const occupiedIndices = new Set(
       townStores
-        .filter((s) => s.streetId === STREET_1_ID && s.lotIndex !== null)
+        .filter((s) => s.streetId === targetStreet && s.lotIndex !== null)
         .map((s) => s.lotIndex as number),
     );
-    const reservedSet = new Set(reservedLotIndices);
+    const isLotUnlocked = (blockIdx: number) =>
+      blockIdx === 0 ||
+      unlockedBlocks.some((b) => b.streetId === targetStreet && b.blockIndex === blockIdx);
 
     if (
       typeof preselectedLotIndex === 'number' &&
       !occupiedIndices.has(preselectedLotIndex) &&
-      !reservedSet.has(preselectedLotIndex)
+      !reservedLotKeys.includes(`${targetStreet}:${preselectedLotIndex}`)
     ) {
       setLotIndex(preselectedLotIndex);
       return;
     }
 
-    const firstFree = BLOCK0_LAYOUT.lots.find(
-      (lot) => !occupiedIndices.has(lot.lotIndex) && !reservedSet.has(lot.lotIndex),
+    const firstFree = streetLots.find(
+      (lot) =>
+        isLotUnlocked(lot.blockIndex) &&
+        !occupiedIndices.has(lot.lotIndex) &&
+        !reservedLotKeys.includes(`${targetStreet}:${lot.lotIndex}`),
     );
     setLotIndex(firstFree ? firstFree.lotIndex : null);
-  }, [activeModal, preselectedLotIndex, townStores, reservedLotIndices]);
+  }, [
+    activeModal,
+    preselectedLotIndex,
+    preselectedStreetId,
+    townStores,
+    reservedLotKeys,
+    unlockedBlocks,
+  ]);
 
   if (activeModal !== 'create_store') {
     return null;
@@ -239,10 +264,11 @@ export function CreateStoreModal() {
       const { store } = await createFounderStore({
         name: name.trim(),
         slug: slug.trim(),
-        streetId: STREET_1_ID,
+        streetId,
         lotIndex,
         category: category.trim() || 'SaaS',
         accentColor,
+        facadeStyle,
         tagline: tagline.trim(),
         description: description.trim(),
         highlights,
@@ -258,7 +284,7 @@ export function CreateStoreModal() {
         await uploadStoreLogo(store.id, logoFile);
       }
 
-      markLotReserved(lotIndex);
+      markLotReserved(lotIndex, streetId);
       socketClient.notifyTownStoresChanged();
 
       const [town, myStores] = await Promise.all([
@@ -342,45 +368,110 @@ export function CreateStoreModal() {
               </p>
             ) : null}
 
-            {/* Seletor visual dos 6 lotes da Rua 1 */}
-            <div>
-              <span className="block text-xs font-semibold text-slate-200">
-                Escolha um lote livre na Rua Vendas &amp; Marketing
-              </span>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {BLOCK0_LAYOUT.lots.map((lot) => {
-                  const occupant = townStores.find(
-                    (s) => s.streetId === STREET_1_ID && s.lotIndex === lot.lotIndex,
-                  );
-                  const isReserved = !occupant && reservedLotIndices.includes(lot.lotIndex);
-                  const disabled = Boolean(occupant) || isReserved;
-                  const selected = lotIndex === lot.lotIndex;
-
-                  return (
+            {/* Seletor das 4 ruas + lotes + estilo de fachada */}
+            <div className="space-y-3">
+              <div>
+                <span className="block text-xs font-semibold text-slate-200">
+                  Escolha o distrito / rua
+                </span>
+                <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {ALL_STREETS.map((st) => (
                     <button
-                      key={lot.lotIndex}
+                      key={st.id}
                       type="button"
-                      disabled={disabled}
-                      onClick={() => setLotIndex(lot.lotIndex)}
-                      className={`flex flex-col items-start rounded-xl border p-2.5 text-left text-xs transition ${
-                        disabled
-                          ? 'cursor-not-allowed border-slate-800 bg-slate-950/40 text-slate-500'
-                          : selected
-                            ? 'border-sky-400 bg-sky-500/15 text-white'
-                            : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-emerald-400'
+                      onClick={() => {
+                        setStreetId(st.id);
+                        setLotIndex(null);
+                      }}
+                      className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition ${
+                        streetId === st.id
+                          ? 'border-sky-400 bg-sky-500/20 text-white'
+                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
                       }`}
                     >
-                      <span className="font-bold">Lote {lot.lotIndex + 1}</span>
-                      <span className="mt-0.5 truncate text-[11px]">
-                        {occupant
-                          ? `Ocupado · ${occupant.name}`
-                          : isReserved
-                            ? 'Reservado (em revisão)'
-                            : 'Livre +'}
-                      </span>
+                      {st.shortName}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold text-slate-200">
+                  Escolha um lote livre
+                </span>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {ALL_LOTS.filter((l) => l.streetId === streetId).map((lot) => {
+                    const occupant = townStores.find(
+                      (s) => s.streetId === streetId && s.lotIndex === lot.lotIndex,
+                    );
+                    const isUnlocked =
+                      lot.blockIndex === 0 ||
+                      unlockedBlocks.some(
+                        (b) => b.streetId === streetId && b.blockIndex === lot.blockIndex,
+                      );
+                    const isReserved =
+                      !occupant && reservedLotKeys.includes(`${streetId}:${lot.lotIndex}`);
+                    const disabled = !isUnlocked || Boolean(occupant) || isReserved;
+                    const selected = lotIndex === lot.lotIndex;
+
+                    return (
+                      <button
+                        key={`${lot.streetId}:${lot.lotIndex}`}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setLotIndex(lot.lotIndex)}
+                        className={`flex flex-col items-start rounded-xl border p-2 text-left text-[11px] transition ${
+                          disabled
+                            ? 'cursor-not-allowed border-slate-800 bg-slate-950/40 text-slate-500'
+                            : selected
+                              ? 'border-sky-400 bg-sky-500/15 text-white'
+                              : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-emerald-400'
+                        }`}
+                      >
+                        <span className="font-bold">Lote {lot.lotIndex + 1}</span>
+                        <span className="mt-0.5 truncate text-[10px]">
+                          {!isUnlocked
+                            ? 'Em breve'
+                            : occupant
+                              ? occupant.name
+                              : isReserved
+                                ? 'Reservado'
+                                : 'Livre +'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold text-slate-200">
+                  Estilo de fachada
+                </span>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFacadeStyle('brick')}
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      facadeStyle === 'brick'
+                        ? 'border-sky-400 bg-sky-500/15 text-white'
+                        : 'border-slate-700 bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    🧱 Loja Urbana de Tijolo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFacadeStyle('corporate_tower')}
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      facadeStyle === 'corporate_tower'
+                        ? 'border-sky-400 bg-sky-500/15 text-white'
+                        : 'border-slate-700 bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    🏢 Torre Corporativa de Vidro
+                  </button>
+                </div>
               </div>
             </div>
 

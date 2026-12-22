@@ -1,16 +1,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ALL_STREETS,
+  type BlockUnlockedPayload,
   isSafeHttpUrl,
   LOGO_MAX_BYTES,
+  MAX_LOTS_PER_STREET,
   type PublicStoreDetail,
   SLUG_REGEX,
   STORE_HIGHLIGHTS_MAX_COUNT,
   STORE_NAME_MAX_LENGTH,
   STORE_OUTDOOR_MAX_LENGTH,
   STORE_TAGLINE_MAX_LENGTH,
-  STREET_1_ID,
-  STREET_1_LOT_COUNT,
   type StoreRemovedPayload,
 } from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
@@ -31,15 +32,20 @@ const hexColorSchema = z
   .trim()
   .regex(/^#[0-9a-fA-F]{6}$/, 'Cor invalida (use formato #RRGGBB).');
 
+const VALID_STREET_IDS = new Set<string>(ALL_STREETS.map((s) => s.id));
+
 const createStoreSchema = z.object({
   name: z.string().trim().min(2).max(STORE_NAME_MAX_LENGTH),
   slug: z.string().trim().toLowerCase().min(2).max(60).regex(SLUG_REGEX),
-  streetId: z.literal(STREET_1_ID),
+  streetId: z
+    .string()
+    .trim()
+    .refine((val) => VALID_STREET_IDS.has(val), { message: 'Rua invalida.' }),
   lotIndex: z
     .number()
     .int()
     .min(0)
-    .max(STREET_1_LOT_COUNT - 1),
+    .max(MAX_LOTS_PER_STREET - 1),
   category: z.string().trim().min(2).max(40),
   accentColor: hexColorSchema,
   tagline: z.string().trim().min(4).max(STORE_TAGLINE_MAX_LENGTH),
@@ -51,6 +57,7 @@ const createStoreSchema = z.object({
   couponCode: z.string().trim().max(64).nullable().optional(),
   couponDescription: z.string().trim().max(240).nullable().optional(),
   profileTags: z.array(z.string().trim().min(1).max(32)).max(5).optional(),
+  facadeStyle: z.enum(['brick', 'corporate_tower']).optional(),
 });
 
 const updateStoreSchema = z.object({
@@ -66,6 +73,7 @@ const updateStoreSchema = z.object({
   couponCode: z.string().trim().max(64).nullable().optional(),
   couponDescription: z.string().trim().max(240).nullable().optional(),
   profileTags: z.array(z.string().trim().min(1).max(32)).max(5).optional(),
+  facadeStyle: z.enum(['brick', 'corporate_tower']).optional(),
 });
 
 const storeIdParamsSchema = z.object({
@@ -82,10 +90,12 @@ export interface FounderRoutesOptions {
   uploadsDir: string;
   onStoreUpdated?: (store: PublicStoreDetail) => void;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
+  onBlockUnlocked?: (payload: BlockUnlockedPayload) => void;
 }
 
 export function registerFounderRoutes(app: FastifyInstance, options: FounderRoutesOptions): void {
-  const { authRepo, storeRepo, uploadsDir, onStoreUpdated, onStoreRemoved } = options;
+  const { authRepo, storeRepo, uploadsDir, onStoreUpdated, onStoreRemoved, onBlockUnlocked } =
+    options;
 
   app.get('/api/founder/stores', async (request, reply) => {
     const user = await requireAuth(request, reply, authRepo);
@@ -116,6 +126,15 @@ export function registerFounderRoutes(app: FastifyInstance, options: FounderRout
 
     try {
       const store = await storeRepo.createFounderStore(user.id, limit, parsed.data);
+      const expansion = await storeRepo.checkAndUnlockExpansionBlock(store.streetId);
+      if (expansion.unlocked && expansion.block && onBlockUnlocked) {
+        onBlockUnlocked({
+          streetId: expansion.block.streetId,
+          blockIndex: expansion.block.blockIndex,
+          unlockedAt: expansion.block.unlockedAt,
+          newLotIndices: expansion.newLotIndices,
+        });
+      }
       return reply.code(201).send({ store });
     } catch (error) {
       if (error instanceof StoreConstraintError) {

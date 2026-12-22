@@ -321,9 +321,14 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
       expect(outCorrections[0]?.y).toBeGreaterThanOrEqual(0);
       expect(outCorrections[0]?.y).toBeLessThanOrEqual(480);
 
-      // 5. Rejeitar entrada em loja sem interior (mailspark)
+      // 5. Rejeitar entrada em loja inexistente (todas as 4 demo agora tem interior na Fase 4)
+      const missingAck = await handlers.handleEnterStore('s-alice', {
+        storeSlug: 'loja-inexistente',
+      });
+      expect(missingAck.ok).toBe(false);
+
       const mailsparkAck = await handlers.handleEnterStore('s-alice', { storeSlug: 'mailspark' });
-      expect(mailsparkAck.ok).toBe(false);
+      expect(mailsparkAck.ok).toBe(true);
 
       // 6. Entrar na FlowCRM -> store:flowcrm, testar divisoria de vidro, e sair
       const enterAck = await handlers.handleEnterStore('s-alice', { storeSlug: 'flowcrm' });

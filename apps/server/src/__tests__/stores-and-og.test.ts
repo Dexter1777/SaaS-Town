@@ -33,7 +33,7 @@ describe('stores REST API, Open Graph, and Phase 0->1 migration', () => {
       const flowcrm = allBody.stores.find((s) => s.slug === 'flowcrm');
       expect(flowcrm?.hasInterior).toBe(true);
       expect(flowcrm?.highlights).toHaveLength(3);
-      expect(allBody.stores.filter((s) => s.hasInterior)).toHaveLength(1);
+      expect(allBody.stores.filter((s) => s.hasInterior)).toHaveLength(4);
 
       const searchRes = await app.inject({ method: 'GET', url: '/api/stores?q=kanban' });
       expect(searchRes.statusCode).toBe(200);

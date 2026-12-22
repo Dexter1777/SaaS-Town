@@ -1,6 +1,10 @@
 import type { UserRole, UserStatus } from './authTypes.js';
-import { NEW_STORE_BADGE_DAYS, type STORE_PROFILE_TAGS } from './constants.js';
-import type { ReportTargetType } from './types.js';
+import {
+  BILLBOARD_NEW_STORE_WEIGHT,
+  NEW_STORE_BADGE_DAYS,
+  type STORE_PROFILE_TAGS,
+} from './constants.js';
+import type { FacadeStyle, ReportTargetType } from './types.js';
 
 export type StoreStatus = 'pending' | 'approved' | 'hidden' | 'inactive';
 
@@ -29,6 +33,7 @@ export interface CreateStoreInput {
   couponCode?: string | null;
   couponDescription?: string | null;
   profileTags?: string[];
+  facadeStyle?: FacadeStyle;
 }
 
 export type UpdateStoreInput = Partial<Omit<CreateStoreInput, 'slug' | 'streetId' | 'lotIndex'>>;
@@ -60,6 +65,7 @@ export interface FounderStoreRecord {
   status: StoreStatus;
   isDemo: boolean;
   hasInterior: boolean;
+  facadeStyle?: FacadeStyle;
   pendingChanges: StorePendingChanges | null;
   approvedAt: string | null;
   createdAt: string;
@@ -194,4 +200,18 @@ export function computeVisitToLeadRate(visits: number, leads: number): number {
   const rawPercentage = (leads / visits) * 100;
   const clamped = Math.min(100, Math.max(0, rawPercentage));
   return Math.round(clamped * 10) / 10;
+}
+
+/**
+ * Calcula o peso de exibição de uma loja nos outdoors rotativos.
+ * Lojas novas recebem peso 3; demais recebem de 1 a 2 conforme recomendações verificadas.
+ */
+export function computeBillboardWeight(isNew: boolean, verifiedRecommendations: number): number {
+  if (isNew) {
+    return BILLBOARD_NEW_STORE_WEIGHT;
+  }
+  const safeCount = Number.isFinite(verifiedRecommendations)
+    ? Math.max(0, verifiedRecommendations)
+    : 0;
+  return 1 + Math.min(safeCount / 10, 1);
 }

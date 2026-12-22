@@ -34,6 +34,7 @@ export const DEMO_STORE_SEEDS: readonly DemoStoreSeed[] = [
     isDemo: true,
     couponDescription: 'Benefício ilustrativo indisponível em loja demonstração.',
     hasInterior: PHASE1_INTERIOR_STORE_SLUG === 'flowcrm',
+    facadeStyle: 'brick',
   },
   {
     slug: 'mailspark',
@@ -55,14 +56,14 @@ export const DEMO_STORE_SEEDS: readonly DemoStoreSeed[] = [
     accentColor: '#f97316',
     isDemo: true,
     couponDescription: 'Benefício ilustrativo indisponível em loja demonstração.',
-    hasInterior: false,
+    hasInterior: true,
+    facadeStyle: 'brick',
   },
   {
     slug: 'metricpulse',
     name: 'MetricPulse',
     tagline: 'Telemetria de produto, retenção e receita recorrente em tempo real.',
-    description:
-      'Loja demonstração (prevista para a rua IA & Dados): acompanhe MRR, churn e ativação por coorte.',
+    description: 'Loja demonstração na rua IA & Dados: acompanhe MRR, churn e ativação por coorte.',
     highlights: [
       'Painel unificado de MRR, churn e expansão de receita recorrente',
       'Análise de retenção por coorte para identificar quedas de engajamento',
@@ -77,14 +78,15 @@ export const DEMO_STORE_SEEDS: readonly DemoStoreSeed[] = [
     accentColor: '#10b981',
     isDemo: true,
     couponDescription: null,
-    hasInterior: false,
+    hasInterior: true,
+    facadeStyle: 'corporate_tower',
   },
   {
     slug: 'syncai',
     name: 'SyncAI',
     tagline: 'Conecte dados de suporte, produto e CRM com resumos por IA.',
     description:
-      'Loja demonstração (prevista para a rua IA & Dados): transforme conversas de clientes em insights acionáveis.',
+      'Loja demonstração na rua IA & Dados: transforme conversas de clientes em insights acionáveis.',
     highlights: [
       'Resumo automático de tickets de suporte e chamadas comerciais com IA',
       'Sincronização bidirecional entre CRM, helpdesk e dados de uso',
@@ -99,6 +101,7 @@ export const DEMO_STORE_SEEDS: readonly DemoStoreSeed[] = [
     accentColor: '#8b5cf6',
     isDemo: true,
     couponDescription: null,
-    hasInterior: false,
+    hasInterior: true,
+    facadeStyle: 'corporate_tower',
   },
 ] as const;

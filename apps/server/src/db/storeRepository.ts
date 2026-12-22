@@ -1,24 +1,31 @@
 import {
+  type ActiveBillboardSlot,
   type AdminStoreReviewItem,
+  ALL_LOTS,
+  ALL_STREETS,
   type CreateStoreInput,
   type DemoStoreSeed,
+  type DistrictId,
+  EXPANSION_FREE_LOTS_THRESHOLD,
+  type FacadeStyle,
   type FounderStoreRecord,
   type HealthResponse,
+  INITIAL_LOTS_PER_STREET,
   isStoreRecentlyApproved,
+  MAX_LOTS_PER_STREET,
   type PublicStoreDetail,
   type PublicStoreSummary,
   STREET_1_ID,
   STREET_1_LOT_COUNT,
   STREET_1_NAME,
-  STREET_2_ID,
-  STREET_2_NAME,
   type StorePendingChanges,
   type StoreStatus,
+  type TownBlockRecord,
   type UpdateStoreInput,
 } from '@saas-town/shared';
 import { and, asc, count, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type { AppDatabase } from './client.js';
-import { saasStores, storeRecommendations, users } from './schema.js';
+import { saasStores, storeRecommendations, townBlocks, users } from './schema.js';
 
 export type PublicDemoStoreSummary = HealthResponse['demoStores'][number];
 
@@ -33,8 +40,10 @@ export interface ListPublicStoresFilters {
 }
 
 export interface TownLotState {
+  streetId: string;
   lotIndex: number;
-  status: 'demo' | 'approved' | 'pending' | 'free';
+  blockIndex: number;
+  status: 'demo' | 'approved' | 'pending' | 'free' | 'locked';
   store: PublicStoreSummary | null;
 }
 
@@ -44,7 +53,28 @@ export interface TownStateResponse {
     name: string;
     lotCount: number;
   };
+  streets: typeof ALL_STREETS;
   lots: TownLotState[];
+  unlockedBlocks: TownBlockRecord[];
+  billboards: ActiveBillboardSlot[];
+  districtOnlineCounts: Record<DistrictId, number>;
+}
+
+export interface BillboardStoreCandidate {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  accentColor: string;
+  outdoorTagline: string | null;
+  isNew: boolean;
+  verifiedRecommendations: number;
+}
+
+export interface ExpansionUnlockResult {
+  unlocked: boolean;
+  block?: TownBlockRecord;
+  newLotIndices: number[];
 }
 
 export type AdminStoreAction = 'approve' | 'reject_pending_changes' | 'hide' | 'deactivate';
@@ -64,7 +94,13 @@ export interface StoreRepository {
   listPublicStores(filters?: ListPublicStoresFilters): Promise<PublicStoreSummary[]>;
   getPublicStoreBySlug(slug: string): Promise<PublicStoreDetail | null>;
   getPublicStoreById(id: number): Promise<PublicStoreDetail | null>;
-  getTownState(): Promise<TownStateResponse>;
+  listUnlockedBlocks(): Promise<TownBlockRecord[]>;
+  checkAndUnlockExpansionBlock(streetId: string): Promise<ExpansionUnlockResult>;
+  listStoresForBillboards(): Promise<BillboardStoreCandidate[]>;
+  getTownState(runtime?: {
+    billboards?: ActiveBillboardSlot[];
+    districtOnlineCounts?: Record<DistrictId, number>;
+  }): Promise<TownStateResponse>;
   findStoreByIdOrSlug(idOrSlug: string): Promise<FounderStoreRecord | null>;
   listFounderStores(ownerId: string): Promise<FounderStoreRecord[]>;
   createFounderStore(
@@ -123,8 +159,13 @@ const PUBLIC_STORE_COLUMNS = {
   isDemo: saasStores.isDemo,
   couponDescription: saasStores.couponDescription,
   hasInterior: saasStores.hasInterior,
+  facadeStyle: saasStores.facadeStyle,
   approvedAt: saasStores.approvedAt,
 };
+
+function normalizeFacadeStyle(raw: string | null | undefined): FacadeStyle {
+  return raw === 'corporate_tower' ? 'corporate_tower' : 'brick';
+}
 
 function parseStringArray(raw: string | null | undefined): string[] {
   if (!raw) {
@@ -157,13 +198,8 @@ function parsePendingChanges(raw: string | null | undefined): StorePendingChange
 }
 
 function resolveStreetName(streetId: string): string | null {
-  if (streetId === STREET_1_ID) {
-    return STREET_1_NAME;
-  }
-  if (streetId === STREET_2_ID) {
-    return STREET_2_NAME;
-  }
-  return null;
+  const street = ALL_STREETS.find((item) => item.id === streetId);
+  return street ? street.name : null;
 }
 
 function parseNumericStoreId(idOrSlug: string): number | null {
@@ -195,6 +231,7 @@ function toPublicStoreDto(
     isDemo: boolean;
     couponDescription: string | null;
     hasInterior: boolean;
+    facadeStyle: string;
     approvedAt: string | null;
   },
   recommendationsCount = 0,
@@ -219,6 +256,7 @@ function toPublicStoreDto(
     isDemo: row.isDemo,
     couponDescription: row.couponDescription,
     hasInterior: row.hasInterior,
+    facadeStyle: normalizeFacadeStyle(row.facadeStyle),
     approvedAt: row.approvedAt,
     isNew: !row.isDemo && isStoreRecentlyApproved(row.approvedAt),
     recommendationsCount,
@@ -249,6 +287,7 @@ function toFounderStoreRecord(row: typeof saasStores.$inferSelect): FounderStore
     status: row.status as StoreStatus,
     isDemo: row.isDemo,
     hasInterior: row.hasInterior,
+    facadeStyle: normalizeFacadeStyle(row.facadeStyle),
     pendingChanges: parsePendingChanges(row.pendingChangesJson),
     approvedAt: row.approvedAt,
     createdAt: row.createdAt,
@@ -273,7 +312,28 @@ function getRecommendationsCountMap(db: AppDatabase): Map<number, number> {
   return map;
 }
 
+const EMPTY_DISTRICT_COUNTS: Record<DistrictId, number> = {
+  'vendas-marketing': 0,
+  'ia-dados': 0,
+  'dev-produto': 0,
+  'financas-ops': 0,
+  'praca-central': 0,
+};
+
 export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
+  const readUnlockedBlocks = (): TownBlockRecord[] => {
+    const rows = db
+      .select({
+        streetId: townBlocks.streetId,
+        blockIndex: townBlocks.blockIndex,
+        unlockedAt: townBlocks.unlockedAt,
+      })
+      .from(townBlocks)
+      .orderBy(asc(townBlocks.streetId), asc(townBlocks.blockIndex))
+      .all();
+    return rows;
+  };
+
   return {
     async listDemoStores(): Promise<PublicDemoStoreSummary[]> {
       const rows = db
@@ -380,47 +440,182 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
       return toPublicStoreDto(row, Number(recRow?.total ?? 0));
     },
 
-    async getTownState(): Promise<TownStateResponse> {
+    async listUnlockedBlocks(): Promise<TownBlockRecord[]> {
+      return readUnlockedBlocks();
+    },
+
+    async checkAndUnlockExpansionBlock(streetId: string): Promise<ExpansionUnlockResult> {
+      if (!resolveStreetName(streetId)) {
+        return { unlocked: false, newLotIndices: [] };
+      }
+
+      const existingBlock = db
+        .select({ id: townBlocks.id })
+        .from(townBlocks)
+        .where(and(eq(townBlocks.streetId, streetId), eq(townBlocks.blockIndex, 1)))
+        .get();
+
+      if (existingBlock) {
+        return { unlocked: false, newLotIndices: [] };
+      }
+
+      const occupiedRow = db
+        .select({ total: sql<number>`count(*)` })
+        .from(saasStores)
+        .where(and(eq(saasStores.streetId, streetId), ne(saasStores.status, 'inactive')))
+        .get();
+
+      const occupiedCount = Number(occupiedRow?.total ?? 0);
+      const freeLots = INITIAL_LOTS_PER_STREET - occupiedCount;
+
+      if (freeLots > EXPANSION_FREE_LOTS_THRESHOLD) {
+        return { unlocked: false, newLotIndices: [] };
+      }
+
+      const unlockedAt = new Date().toISOString();
+      const inserted = db
+        .insert(townBlocks)
+        .values({
+          id: `${streetId}:1`,
+          streetId,
+          blockIndex: 1,
+          unlockedAt,
+        })
+        .onConflictDoNothing()
+        .run();
+
+      if (inserted.changes === 0) {
+        return { unlocked: false, newLotIndices: [] };
+      }
+
+      return {
+        unlocked: true,
+        block: {
+          streetId,
+          blockIndex: 1,
+          unlockedAt,
+        },
+        newLotIndices: [6, 7, 8, 9],
+      };
+    },
+
+    async listStoresForBillboards(): Promise<BillboardStoreCandidate[]> {
+      const storeRows = db
+        .select({
+          id: saasStores.id,
+          slug: saasStores.slug,
+          name: saasStores.name,
+          tagline: saasStores.tagline,
+          accentColor: saasStores.accentColor,
+          outdoorTagline: saasStores.outdoorTagline,
+          isDemo: saasStores.isDemo,
+          approvedAt: saasStores.approvedAt,
+        })
+        .from(saasStores)
+        .where(eq(saasStores.status, 'approved'))
+        .orderBy(asc(saasStores.id))
+        .all();
+
+      // Contar APENAS recomendacoes de usuarios com email verificado
+      const verifiedRecRows = db
+        .select({
+          storeId: storeRecommendations.storeId,
+          total: sql<number>`count(*)`,
+        })
+        .from(storeRecommendations)
+        .innerJoin(users, eq(storeRecommendations.userId, users.id))
+        .where(sql`${users.emailVerifiedAt} IS NOT NULL`)
+        .groupBy(storeRecommendations.storeId)
+        .all();
+
+      const verifiedMap = new Map<number, number>();
+      for (const row of verifiedRecRows) {
+        verifiedMap.set(row.storeId, Number(row.total));
+      }
+
+      return storeRows.map((row) => ({
+        id: String(row.id),
+        slug: row.slug,
+        name: row.name,
+        tagline: row.tagline,
+        accentColor: row.accentColor,
+        outdoorTagline: row.outdoorTagline,
+        isNew: !row.isDemo && isStoreRecentlyApproved(row.approvedAt),
+        verifiedRecommendations: verifiedMap.get(row.id) ?? 0,
+      }));
+    },
+
+    async getTownState(runtime = {}): Promise<TownStateResponse> {
+      const unlockedBlocks = readUnlockedBlocks();
+      const unlockedKeys = new Set(unlockedBlocks.map((b) => `${b.streetId}:${b.blockIndex}`));
+
       const activeRows = db
         .select({
           ...PUBLIC_STORE_COLUMNS,
           status: saasStores.status,
         })
         .from(saasStores)
-        .where(and(eq(saasStores.streetId, STREET_1_ID), ne(saasStores.status, 'inactive')))
-        .orderBy(asc(saasStores.lotIndex))
+        .where(ne(saasStores.status, 'inactive'))
+        .orderBy(asc(saasStores.streetId), asc(saasStores.lotIndex))
         .all();
 
       const recMap = getRecommendationsCountMap(db);
-      const byLot = new Map<number, (typeof activeRows)[number]>();
+      const byStreetAndLot = new Map<string, (typeof activeRows)[number]>();
       for (const row of activeRows) {
         if (row.lotIndex !== null) {
-          byLot.set(row.lotIndex, row);
+          byStreetAndLot.set(`${row.streetId}:${row.lotIndex}`, row);
         }
       }
 
-      const lots: TownLotState[] = [];
-      for (let lotIndex = 0; lotIndex < STREET_1_LOT_COUNT; lotIndex += 1) {
-        const row = byLot.get(lotIndex);
+      const lots: TownLotState[] = ALL_LOTS.map((lotDef) => {
+        const isUnlocked =
+          lotDef.blockIndex === 0 || unlockedKeys.has(`${lotDef.streetId}:${lotDef.blockIndex}`);
+        if (!isUnlocked) {
+          return {
+            streetId: lotDef.streetId,
+            lotIndex: lotDef.lotIndex,
+            blockIndex: lotDef.blockIndex,
+            status: 'locked' as const,
+            store: null,
+          };
+        }
+
+        const row = byStreetAndLot.get(`${lotDef.streetId}:${lotDef.lotIndex}`);
         if (!row) {
-          lots.push({ lotIndex, status: 'free', store: null });
-          continue;
+          return {
+            streetId: lotDef.streetId,
+            lotIndex: lotDef.lotIndex,
+            blockIndex: lotDef.blockIndex,
+            status: 'free' as const,
+            store: null,
+          };
         }
         if (row.status === 'pending' || row.status === 'hidden') {
-          // Nao vazar detalhes de loja pendente ou oculta (lote segue reservado)
-          lots.push({ lotIndex, status: 'pending', store: null });
-          continue;
+          return {
+            streetId: lotDef.streetId,
+            lotIndex: lotDef.lotIndex,
+            blockIndex: lotDef.blockIndex,
+            status: 'pending' as const,
+            store: null,
+          };
         }
         if (row.status === 'approved') {
-          lots.push({
-            lotIndex,
-            status: row.isDemo ? 'demo' : 'approved',
+          return {
+            streetId: lotDef.streetId,
+            lotIndex: lotDef.lotIndex,
+            blockIndex: lotDef.blockIndex,
+            status: row.isDemo ? ('demo' as const) : ('approved' as const),
             store: toPublicStoreDto(row, recMap.get(row.id) ?? 0),
-          });
-          continue;
+          };
         }
-        lots.push({ lotIndex, status: 'free', store: null });
-      }
+        return {
+          streetId: lotDef.streetId,
+          lotIndex: lotDef.lotIndex,
+          blockIndex: lotDef.blockIndex,
+          status: 'free' as const,
+          store: null,
+        };
+      });
 
       return {
         street: {
@@ -428,7 +623,11 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
           name: STREET_1_NAME,
           lotCount: STREET_1_LOT_COUNT,
         },
+        streets: ALL_STREETS,
         lots,
+        unlockedBlocks,
+        billboards: runtime.billboards ?? [],
+        districtOnlineCounts: runtime.districtOnlineCounts ?? { ...EMPTY_DISTRICT_COUNTS },
       };
     },
 
@@ -463,11 +662,29 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
         throw new StoreConstraintError('Rua invalida.', 400);
       }
 
+      if (input.lotIndex < 0 || input.lotIndex >= MAX_LOTS_PER_STREET) {
+        throw new StoreConstraintError('Indice de lote invalido.', 400);
+      }
+
+      const blockIndex = input.lotIndex >= INITIAL_LOTS_PER_STREET ? 1 : 0;
       const slug = input.slug.trim().toLowerCase();
       const now = new Date().toISOString();
 
       let createdRow: typeof saasStores.$inferSelect | undefined;
       db.transaction((tx) => {
+        if (blockIndex > 0) {
+          const unlocked = tx
+            .select({ id: townBlocks.id })
+            .from(townBlocks)
+            .where(
+              and(eq(townBlocks.streetId, input.streetId), eq(townBlocks.blockIndex, blockIndex)),
+            )
+            .get();
+          if (!unlocked) {
+            throw new StoreConstraintError('Este bloco de expansao ainda esta bloqueado.', 409);
+          }
+        }
+
         const countRow = tx
           .select({ value: count() })
           .from(saasStores)
@@ -528,6 +745,7 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
             couponDescription: input.couponDescription?.trim() || null,
             isDemo: false,
             hasInterior: true,
+            facadeStyle: normalizeFacadeStyle(input.facadeStyle),
             pendingChangesJson: null,
             status: 'pending',
             approvedAt: null,
@@ -571,7 +789,6 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
         updatedAt: new Date().toISOString(),
       };
 
-      // Campos sensiveis (nome, websiteUrl, demoUrl): se aprovada, vao para pending_changes
       if (patch.name !== undefined && patch.name.trim() !== existing.name) {
         if (isApproved) {
           nextPending.name = patch.name.trim();
@@ -600,7 +817,6 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
         }
       }
 
-      // Campos de texto/aparencia/cupom aplicam imediatamente
       if (patch.tagline !== undefined) {
         setValues.tagline = patch.tagline.trim();
         liveChanged = true;
@@ -634,6 +850,10 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
       }
       if (patch.couponDescription !== undefined) {
         setValues.couponDescription = patch.couponDescription?.trim() || null;
+        liveChanged = true;
+      }
+      if (patch.facadeStyle !== undefined) {
+        setValues.facadeStyle = normalizeFacadeStyle(patch.facadeStyle);
         liveChanged = true;
       }
 
@@ -825,6 +1045,7 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
       db.transaction((tx) => {
         for (const seed of seeds) {
           const highlightsJson = JSON.stringify(seed.highlights);
+          const facadeStyle = normalizeFacadeStyle(seed.facadeStyle);
           tx.insert(saasStores)
             .values({
               slug: seed.slug,
@@ -843,6 +1064,7 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
               couponDescription: seed.couponDescription,
               isDemo: true,
               hasInterior: seed.hasInterior,
+              facadeStyle,
               status: 'approved',
               approvedAt: null,
               updatedAt: now,
@@ -865,6 +1087,7 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
                 couponDescription: seed.couponDescription,
                 isDemo: true,
                 hasInterior: seed.hasInterior,
+                facadeStyle,
                 status: 'approved',
                 updatedAt: now,
               },

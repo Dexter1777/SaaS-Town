@@ -34,7 +34,46 @@ export type AssetLogicalId =
   | 'park_bench'
   | 'voice_table'
   | 'request_board'
-  | 'events_board';
+  | 'events_board'
+  | 'corporate_tower'
+  | 'corporate_tower_tall'
+  | 'expansion_barrier'
+  | 'billboard_tower';
+
+export type FacadeStyle = 'brick' | 'corporate_tower';
+
+export type DistrictId =
+  'vendas-marketing' | 'ia-dados' | 'dev-produto' | 'financas-ops' | 'praca-central';
+
+export interface DistrictDefinition {
+  id: DistrictId;
+  name: string;
+  bounds: Rect;
+  fastTravelPoint: Point;
+}
+
+export interface BillboardSlotDefinition {
+  slotId: string;
+  x: number;
+  y: number;
+  kind: 'street' | 'roof' | 'tower';
+  defaultLabel: string;
+}
+
+export interface ActiveBillboardSlot extends BillboardSlotDefinition {
+  storeId: string | null;
+  storeSlug: string | null;
+  storeName: string;
+  accentColor: string;
+  tagline: string;
+  isNew: boolean;
+}
+
+export interface TownBlockRecord {
+  streetId: string;
+  blockIndex: number;
+  unlockedAt: string;
+}
 
 export type AvatarSkinId = (typeof AVATAR_SKIN_IDS)[number];
 
@@ -57,6 +96,7 @@ export type LotStatus = 'demo' | 'free' | 'occupied' | 'pending';
 export interface LotDefinition {
   lotIndex: number;
   streetId: string;
+  blockIndex: number;
   bounds: Rect;
   collider: Rect;
   doorRect?: Rect;
@@ -65,6 +105,7 @@ export interface LotDefinition {
   storeSlug?: string;
   accentColor: string;
   hasRooftopBillboard?: boolean;
+  facadeStyle?: FacadeStyle;
 }
 
 export type PropColliderKind =
@@ -86,7 +127,9 @@ export type PropColliderKind =
   | 'fountain'
   | 'park_bench'
   | 'voice_table'
-  | 'plaza_board';
+  | 'plaza_board'
+  | 'corporate_tower'
+  | 'expansion_barrier';
 
 export interface NamedCollider {
   id: string;
@@ -110,6 +153,10 @@ export interface BlockPropPlacement {
     | 'voice_table'
     | 'request_board'
     | 'events_board'
+    | 'corporate_tower'
+    | 'corporate_tower_tall'
+    | 'expansion_barrier'
+    | 'billboard_tower'
   >;
   /** Foot-center anchor in world pixels for Y-sorting (origin 0.5, 1). */
   x: number;
@@ -146,6 +193,11 @@ export interface BlockCollisionMap {
   southSidewalkBand: Rect;
   plazaRect: Rect;
   plazaHotspots: PlazaHotspot[];
+  districts: DistrictDefinition[];
+  roadBands: Rect[];
+  sidewalkBands: Rect[];
+  crosswalkRects: Rect[];
+  billboardSlots: BillboardSlotDefinition[];
   lots: LotDefinition[];
   props: BlockPropPlacement[];
   colliders: NamedCollider[];
@@ -204,6 +256,7 @@ export interface PublicStoreSummary {
   isDemo: boolean;
   couponDescription: string | null;
   hasInterior: boolean;
+  facadeStyle?: FacadeStyle;
   approvedAt?: string | null;
   isNew?: boolean;
   recommendationsCount?: number;
@@ -227,6 +280,7 @@ export interface DemoStoreSeed {
   isDemo: true;
   couponDescription: string | null;
   hasInterior: boolean;
+  facadeStyle?: FacadeStyle;
 }
 
 export type InteriorHotspotKind =

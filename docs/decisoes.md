@@ -62,6 +62,20 @@ Este documento registra as decisões técnicas, fontes de verdade, validação d
 - **Presença *"De plantão"*:** `office:presence_changed` e `office:presence_snapshot` indicam em tempo real quando o dono autenticado está online na própria loja (`ownerOnline`) e se está na área do escritório (`inOfficeArea: y <= partitionY`), exibindo indicador verde na fachada e no interior.
 - **Mural *"Estou procurando..."* e Quadro de Eventos:** pedidos e respostas (`plaza_requests`/`plaza_request_replies`) exigem login para escrita, validam vínculo opcional somente a loja **aprovada** do próprio autor e suportam denúncia/ocultação admin (`plaza_request`/`plaza_reply`). Eventos (`plaza_events`) têm escrita/exclusão restrita a `admin` e seed idempotente com *Happy Hour de Founders — Praça Central* semanal fixo + *Demo Day Rua 1*.
 
+## Decisões da Fase 4 (Metrópole Corporativa & Escala)
+
+- **Metrópole 2×2 (`108×84` tiles = `1728×1344 px`):** expandida mantendo as coordenadas da Rua 1 e da Praça Central intactas, com **4 distritos** (`Vendas & Marketing`, `IA & Dados`, `Dev & Produto`, `Finanças & Ops`), **Boulevard Corporativo** vertical com 5 torres marco (`corporate_tower_tall`) e **40 lotes** sem sobreposição (24 lotes iniciais + 16 lotes de expansão pré-alocados).
+- **Expansão automática de quarteirões:** `town_blocks` (`UNIQUE(street_id, block_index)`) + `checkAndUnlockExpansionBlock` liberam automaticamente os lotes `6..9` (`blockIndex = 1`) ao restar `<= 1` lote livre em qualquer rua, emitindo `block:unlocked` para remover `expansion_barrier` e atualizar `getActiveColliders(unlockedBlocks)` em tempo real.
+- **Fachadas corporativas, rodízio de outdoors e descoberta:** suporte a `facadeStyle` (`'brick' | 'corporate_tower'`); rodízio ponderado de outdoors (`billboardService.ts`, intervalo `30 s` com `.unref()` e `stop()` no shutdown) emitindo `billboards:rotated` com peso `3` para lojas recém-inauguradas (`<= 7 dias`) e `1..2` contando **apenas** recomendações de contas com `email_verified_at IS NOT NULL`; minimapa interativo (`MinimapPanel`) com densidade online por distrito, busca, rotas por perfil (`Agências`, `E-commerce`, `Solo Founders`, `Vendas`, `IA`) e teleporte rápido (`player:teleport_district`, `player:teleport_lot`).
+- **Voz ad-hoc na rua & selo ao vivo:** `VoiceManager` suporta salas `voice:street:<callId>` que permanecem ativas ao caminhar na rua (mantendo `AUTH_REQUIRED`, limite `5` pessoas, bloqueio bidirecional e sinalização restrita à mesma sala). Selo embeddable `GET /embed/badge/:slug` retorna SVG escapado contra XSS (`Cache-Control: public, max-age=15`, `X-Content-Type-Options: nosniff`) alternando entre *"Escritório online"* e *"Loja aberta 24/7"*.
+- **Operação & Teste de Carga (`Dockerfile` + `npm run test:load`):** `Dockerfile` multi-stage Node 22 servindo SPA de `apps/web/dist` no Fastify em produção (`DATABASE_PATH=/data/saas-town.sqlite`, `UPLOADS_DIR=/data/uploads`). Benchmark real com **100 clientes Socket.IO simultâneos** (`apps/server/scripts/load-test.ts`):
+  - `clients`: `100`
+  - `totalMovePackets`: `1000` em `221.8 ms`
+  - `joinLatency`: `p50: 125.8 ms` / `p95: 241.4 ms`
+  - `chatLatency`: `p50: 151.3 ms` / `p95: 155.1 ms`
+  - `heapUsed`: `41.2 MB` / `rss`: `224.3 MB`
+  - `errors`: **`0`**
+
 ## Validação do Phaser 4 (`4.3.0`)
 
 Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/phaser/skills/` e validando com `typecheck`, `test` e `build` em `@saas-town/web`):
@@ -78,9 +92,9 @@ Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/
 
 Para destravar a Fase 0 sem custo e sem risco de licença ou redistribuição em repositório público, adotou-se arte **autoral 16×16** programática/modular (`apps/web/scripts/generate-assets.mjs`, PNGs em `apps/web/public/assets/`) atrás de `apps/web/src/game/assets/assetManifest.ts`, permitindo troca futura por pack comercial licenciado ou arte manual polida em Aseprite/LibreSprite sem alterar a lógica do jogo.
 
-Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **31 IDs lógicos** de `AssetLogicalId` e as **6 skins de avatar chibi** iniciam como `provisório`:
+Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **35 IDs lógicos** de `AssetLogicalId` e as **6 skins de avatar chibi** iniciam como `provisório`:
 
-| ID lógico / Skin | Dimensão base | Status | Origem (Fases 0–3) | Pendência para versão final |
+| ID lógico / Skin | Dimensão base | Status | Origem (Fases 0–4) | Pendência para versão final |
 |---|---|---|---|---|
 | `brick_wall` | 112×112 (`image`) | `provisório` | Prop autoral `props/brick_wall.png` | Refinamento manual de textura/variações de tijolo ou pack comercial licenciado |
 | `awning` | 96×16 (`image`) | `provisório` | Prop autoral `props/awning.png` (tintável) | Variantes de cor e sombra mais rica para fachadas comerciais |
@@ -119,5 +133,9 @@ Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada c
 | `voice_table` | 48×32 (`image`) | `provisório` | Prop autoral `props/voice_table.png` | Refinamento visual do ícone de microfone e variantes |
 | `request_board` | 48×48 (`image`) | `provisório` | Prop autoral `props/request_board.png` | Detalhe manual de telhado e cartazes do mural |
 | `events_board` | 48×48 (`image`) | `provisório` | Prop autoral `props/events_board.png` | Detalhe manual de calendário, relógio e moldura |
+| `corporate_tower` | 112×128 (`image`) | `provisório` | Prop autoral `props/corporate_tower.png` | Variações de fachada de vidro espelhado e iluminação noturna |
+| `corporate_tower_tall` | 128×160 (`image`) | `provisório` | Prop autoral `props/corporate_tower_tall.png` | Polimento de detalhes arquitetônicos do boulevard/heliponto |
+| `expansion_barrier` | 48×32 (`image`) | `provisório` | Prop autoral `props/expansion_barrier.png` | Placa/textura definitiva de quarteirão em expansão |
+| `billboard_tower` | 80×48 (`image`) | `provisório` | Prop autoral `props/billboard_tower.png` (`overhead`) | Estrutura metálica refinada e criativos dinâmicos por loja |
 
 > **Nota de versionamento:** os arquivos de referência `docs/design-v2.pdf`, `docs/conceitos/saas_town_exterior_street.jpg` e `docs/conceitos/flowcrm_saas_store_interior.jpg` estão versionados em `docs/` no commit inicial da Fase 0.

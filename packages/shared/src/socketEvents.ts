@@ -1,7 +1,9 @@
 import type {
+  ActiveBillboardSlot,
   AvatarSkinId,
   ChatMessagePayload,
   Direction,
+  DistrictId,
   PlayerSnapshot,
   PublicStoreDetail,
   RoomId,
@@ -79,8 +81,29 @@ export type RoomTransitionAck =
       error: string;
     };
 
-export interface PlayerTeleportLotPayload {
-  lotIndex: number;
+export type PlayerTeleportLotPayload =
+  | {
+      streetId?: string;
+      lotIndex: number;
+    }
+  | {
+      storeSlug: string;
+    };
+
+export interface PlayerTeleportDistrictPayload {
+  districtId: DistrictId;
+}
+
+export interface BlockUnlockedPayload {
+  streetId: string;
+  blockIndex: number;
+  unlockedAt: string;
+  newLotIndices: number[];
+}
+
+export interface BillboardsRotatedPayload {
+  slots: ActiveBillboardSlot[];
+  rotatedAt: string;
 }
 
 export type PlayerTeleportAck =
@@ -192,6 +215,10 @@ export interface ClientToServerEvents {
     payload: PlayerTeleportLotPayload,
     ack?: (response: PlayerTeleportAck) => void,
   ) => void;
+  'player:teleport_district': (
+    payload: PlayerTeleportDistrictPayload,
+    ack?: (response: PlayerTeleportAck) => void,
+  ) => void;
   'chat:send': (payload: ChatSendPayload, ack?: (response: ChatSendAck) => void) => void;
   'voice:invite': (payload: { voiceRoomId: VoiceRoomId; targetActorKey?: string }) => void;
   'voice:accept': (payload: { inviteId?: string; voiceRoomId: VoiceRoomId }) => void;
@@ -244,4 +271,6 @@ export interface ServerToClientEvents {
   'voice:error': (payload: { code: VoiceErrorCode; message: string }) => void;
   'office:presence_changed': (payload: OfficePresencePayload) => void;
   'office:presence_snapshot': (payload: { presences: OfficePresencePayload[] }) => void;
+  'block:unlocked': (payload: BlockUnlockedPayload) => void;
+  'billboards:rotated': (payload: BillboardsRotatedPayload) => void;
 }

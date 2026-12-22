@@ -1,7 +1,10 @@
 import {
+  ALL_LOTS,
   AVATAR_SKIN_IDS,
   type AvatarSkinId,
+  type BillboardsRotatedPayload,
   BLOCK0_LAYOUT,
+  type BlockUnlockedPayload,
   CHAT_RADIUS_PX,
   type ChatErrorPayload,
   type ChatMessagePayload,
@@ -10,6 +13,10 @@ import {
   type ClientToServerEvents,
   clampPositionToBounds,
   type Direction,
+  type DistrictId,
+  getActiveColliders,
+  getDistrictAtPoint,
+  getLotDoorStandPoint,
   getRoomCollisionContext,
   getStoreInteriorLayout,
   INTENT_TAG_MAX_LENGTH,
@@ -26,6 +33,7 @@ import {
   type PlayerSnapshot,
   type PlayerSnapshotEventPayload,
   type PlayerTeleportAck,
+  type PlayerTeleportDistrictPayload,
   type PlayerTeleportLotPayload,
   type PlayerUpdateProfilePayload,
   type Point,
@@ -38,10 +46,12 @@ import {
   type SafetyBlockUpdatedPayload,
   type ServerToClientEvents,
   type SocketActionAck,
+  STREET_1_ID,
   STREET_ROOM_ID,
   type StoreRemovedPayload,
   sanitizeDisplayName,
   storeRoomId,
+  type TownBlockRecord,
 } from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
@@ -101,32 +111,32 @@ function sanitizeActorKey(raw: unknown, fallbackSocketId: string): string {
   return cleaned;
 }
 
-function getSafeLotEntryPoint(lotIndex: number): Point | null {
-  const lot = BLOCK0_LAYOUT.lots.find((item) => item.lotIndex === lotIndex);
+function getSafeLotEntryPoint(
+  streetId: string,
+  lotIndex: number,
+  unlockedBlocks: readonly TownBlockRecord[],
+): Point | null {
+  const lot = ALL_LOTS.find((item) => item.streetId === streetId && item.lotIndex === lotIndex);
   if (!lot) {
     return null;
   }
 
-  const desired: Point = lot.doorRect
-    ? {
-        x: lot.doorRect.x + lot.doorRect.width / 2,
-        y: lot.doorRect.y + lot.doorRect.height + 12,
-      }
-    : {
-        x: lot.bounds.x + lot.bounds.width / 2,
-        y: lot.bounds.y + lot.bounds.height + 12,
-      };
-
-  const solids = BLOCK0_LAYOUT.colliders.map((c) => c.rect);
+  const desired = getLotDoorStandPoint(lot);
+  const solids = getActiveColliders(unlockedBlocks).map((c) => c.rect);
   return resolveMovementCollision(BLOCK0_LAYOUT.spawn, desired, solids, BLOCK0_LAYOUT.worldBounds);
 }
 
-function getSafeStoreExitPoint(storeSlug: string): Point {
-  const lot = BLOCK0_LAYOUT.lots.find((item) => item.storeSlug === storeSlug);
+function getSafeStoreExitPoint(
+  storeSlug: string,
+  unlockedBlocks: readonly TownBlockRecord[],
+): Point {
+  const lot = ALL_LOTS.find((item) => item.storeSlug === storeSlug);
   if (!lot) {
     return { ...BLOCK0_LAYOUT.spawn };
   }
-  return getSafeLotEntryPoint(lot.lotIndex) ?? { ...BLOCK0_LAYOUT.spawn };
+  return (
+    getSafeLotEntryPoint(lot.streetId, lot.lotIndex, unlockedBlocks) ?? { ...BLOCK0_LAYOUT.spawn }
+  );
 }
 
 function isOutOfBounds(
@@ -164,12 +174,16 @@ export interface RealtimeHandlersOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   transport: RealtimeTransport;
+  initialUnlockedBlocks?: TownBlockRecord[];
   now?: () => number;
 }
 
 export interface RealtimeHandlers {
   registry: PlayerRegistry;
   voiceManager: VoiceManager;
+  registerUnlockedBlock: (block: TownBlockRecord) => void;
+  getOfficePresence: (storeSlug: string) => OfficePresencePayload | undefined;
+  getDistrictOnlineCounts: () => Record<DistrictId, number>;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   handleJoin: (
     socketId: string,
@@ -187,6 +201,10 @@ export interface RealtimeHandlers {
     socketId: string,
     payload: PlayerTeleportLotPayload,
   ) => Promise<PlayerTeleportAck>;
+  handleTeleportDistrict: (
+    socketId: string,
+    payload: PlayerTeleportDistrictPayload,
+  ) => Promise<PlayerTeleportAck>;
   handleChatSend: (socketId: string, payload: ChatSendPayload) => Promise<ChatSendAck>;
   handleDisconnect: (socketId: string) => void;
 }
@@ -203,6 +221,31 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     transport,
     now,
   });
+
+  const unlockedBlocks: TownBlockRecord[] = [...(options.initialUnlockedBlocks ?? [])];
+  const registerUnlockedBlock = (block: TownBlockRecord): void => {
+    const exists = unlockedBlocks.some(
+      (b) => b.streetId === block.streetId && b.blockIndex === block.blockIndex,
+    );
+    if (!exists) {
+      unlockedBlocks.push(block);
+    }
+  };
+
+  const getDistrictOnlineCounts = (): Record<DistrictId, number> => {
+    const counts: Record<DistrictId, number> = {
+      'vendas-marketing': 0,
+      'ia-dados': 0,
+      'dev-produto': 0,
+      'financas-ops': 0,
+      'praca-central': 0,
+    };
+    for (const player of registry.listByRoom(STREET_ROOM_ID)) {
+      const districtId = getDistrictAtPoint({ x: player.x, y: player.y });
+      counts[districtId] += 1;
+    }
+    return counts;
+  };
 
   const officePresences = new Map<string, OfficePresencePayload>();
 
@@ -429,7 +472,10 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     }
 
     const outOfBounds = isOutOfBounds(requested, roomCtx.bounds);
-    const solids = roomCtx.colliders.map((collider) => collider.rect);
+    const solids =
+      record.roomId === STREET_ROOM_ID
+        ? getActiveColliders(unlockedBlocks).map((collider) => collider.rect)
+        : roomCtx.colliders.map((collider) => collider.rect);
 
     // Sub-stepping evita tunelamento atraves de paredes finas (ex.: divisoria de vidro de 16 px)
     const maxStepPx = 4;
@@ -601,7 +647,14 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
 
     const previousRoomId = record.roomId;
     const storeSlug = previousRoomId.slice('store:'.length);
-    const exitPos = getSafeStoreExitPoint(storeSlug);
+    let exitPos: Point | null = null;
+    const exitedStore = await storeRepo.getPublicStoreBySlug(storeSlug);
+    if (exitedStore && exitedStore.lotIndex !== null) {
+      exitPos = getSafeLotEntryPoint(exitedStore.streetId, exitedStore.lotIndex, unlockedBlocks);
+    }
+    if (!exitPos) {
+      exitPos = getSafeStoreExitPoint(storeSlug, unlockedBlocks);
+    }
 
     voiceManager.handlePlayerLeftRoomOrDisconnected(record.actorKey, 'moved_away');
     await transport.leaveRoom(socketId, previousRoomId);
@@ -630,20 +683,11 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     };
   };
 
-  const handleTeleportLot = async (
+  const moveToStreetTarget = async (
     socketId: string,
-    payload: PlayerTeleportLotPayload,
+    record: PlayerRecord,
+    targetPos: Point,
   ): Promise<PlayerTeleportAck> => {
-    const record = registry.getBySocket(socketId);
-    if (!record) {
-      return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
-    }
-
-    const targetPos = getSafeLotEntryPoint(payload.lotIndex);
-    if (!targetPos) {
-      return { ok: false, error: 'Lote invalido na Rua 1.' };
-    }
-
     const previousRoomId = record.roomId;
     voiceManager.handlePlayerLeftRoomOrDisconnected(record.actorKey, 'moved_away');
     if (previousRoomId !== STREET_ROOM_ID) {
@@ -697,6 +741,60 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     );
 
     return { ok: true, self: snapshot };
+  };
+
+  const handleTeleportLot = async (
+    socketId: string,
+    payload: PlayerTeleportLotPayload,
+  ): Promise<PlayerTeleportAck> => {
+    const record = registry.getBySocket(socketId);
+    if (!record) {
+      return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
+    }
+
+    let targetPos: Point | null = null;
+    if ('storeSlug' in payload) {
+      const store = await storeRepo.getPublicStoreBySlug(payload.storeSlug);
+      if (store && store.lotIndex !== null) {
+        targetPos = getSafeLotEntryPoint(store.streetId, store.lotIndex, unlockedBlocks);
+      } else {
+        targetPos = getSafeStoreExitPoint(payload.storeSlug, unlockedBlocks);
+      }
+    } else {
+      const streetId = payload.streetId?.trim() || STREET_1_ID;
+      targetPos = getSafeLotEntryPoint(streetId, payload.lotIndex, unlockedBlocks);
+    }
+
+    if (!targetPos) {
+      return { ok: false, error: 'Lote invalido na metropole.' };
+    }
+
+    return moveToStreetTarget(socketId, record, targetPos);
+  };
+
+  const handleTeleportDistrict = async (
+    socketId: string,
+    payload: PlayerTeleportDistrictPayload,
+  ): Promise<PlayerTeleportAck> => {
+    const record = registry.getBySocket(socketId);
+    if (!record) {
+      return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
+    }
+
+    const district = BLOCK0_LAYOUT.districts.find((d) => d.id === payload.districtId);
+    if (!district) {
+      return { ok: false, error: 'Distrito invalido.' };
+    }
+
+    const solids = getActiveColliders(unlockedBlocks).map((c) => c.rect);
+    const targetPos = resolveMovementCollision(
+      BLOCK0_LAYOUT.spawn,
+      district.fastTravelPoint,
+      solids,
+      BLOCK0_LAYOUT.worldBounds,
+    );
+
+    return moveToStreetTarget(socketId, record, targetPos);
   };
 
   const handleChatSend = async (
@@ -762,6 +860,9 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   return {
     registry,
     voiceManager,
+    registerUnlockedBlock,
+    getOfficePresence: (storeSlug) => officePresences.get(storeSlug),
+    getDistrictOnlineCounts,
     notifyBlockUpdated,
     handleJoin,
     handleMove,
@@ -769,6 +870,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     handleEnterStore,
     handleExitStore,
     handleTeleportLot,
+    handleTeleportDistrict,
     handleChatSend,
     handleDisconnect,
   };
@@ -803,16 +905,21 @@ export interface SocketServerOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   authRepo?: AuthRepository;
+  initialUnlockedBlocks?: TownBlockRecord[];
 }
 
 export interface RealtimeController {
   io: Server<ClientToServerEvents, ServerToClientEvents>;
   registry: PlayerRegistry;
   voiceManager: VoiceManager;
+  getOfficePresence: (storeSlug: string) => OfficePresencePayload | undefined;
+  getDistrictOnlineCounts: () => Record<DistrictId, number>;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   emitStoreCreated: (store: PublicStoreDetail) => void;
   emitStoreUpdated: (store: PublicStoreDetail) => void;
   emitStoreRemoved: (payload: StoreRemovedPayload) => void;
+  emitBlockUnlocked: (payload: BlockUnlockedPayload) => void;
+  emitBillboardsRotated: (payload: BillboardsRotatedPayload) => void;
   close: () => Promise<void>;
 }
 
@@ -863,6 +970,7 @@ export function attachSocketServer(
     storeRepo,
     safetyRepo,
     transport,
+    initialUnlockedBlocks: options.initialUnlockedBlocks,
   });
 
   const resolveSocketAuthUser = async (
@@ -909,6 +1017,9 @@ export function attachSocketServer(
     socket.on('player:teleport_lot', (payload, ack) => {
       void handlers.handleTeleportLot(socket.id, payload).then((res) => ack?.(res));
     });
+    socket.on('player:teleport_district', (payload, ack) => {
+      void handlers.handleTeleportDistrict(socket.id, payload).then((res) => ack?.(res));
+    });
     socket.on('chat:send', (payload, ack) => {
       void handlers.handleChatSend(socket.id, payload).then((res) => ack?.(res));
     });
@@ -953,6 +1064,8 @@ export function attachSocketServer(
     io,
     registry: handlers.registry,
     voiceManager: handlers.voiceManager,
+    getOfficePresence: handlers.getOfficePresence,
+    getDistrictOnlineCounts: handlers.getDistrictOnlineCounts,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
     emitStoreCreated: (store) => {
       io.emit('store:created', { store });
@@ -962,6 +1075,17 @@ export function attachSocketServer(
     },
     emitStoreRemoved: (payload) => {
       io.emit('store:removed', payload);
+    },
+    emitBlockUnlocked: (payload) => {
+      handlers.registerUnlockedBlock({
+        streetId: payload.streetId,
+        blockIndex: payload.blockIndex,
+        unlockedAt: payload.unlockedAt,
+      });
+      io.emit('block:unlocked', payload);
+    },
+    emitBillboardsRotated: (payload) => {
+      io.emit('billboards:rotated', payload);
     },
     close,
   };

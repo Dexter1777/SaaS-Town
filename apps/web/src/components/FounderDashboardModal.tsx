@@ -1,8 +1,21 @@
 import type {
   DashboardPeriod,
+  FacadeStyle,
   FounderStoreRecord,
   StoreDashboardResponse,
 } from '@saas-town/shared';
+
+export function buildLiveBadgeSnippet(origin: string, slug: string, name: string): string {
+  const safeOrigin = origin.replace(/\/+$/, '');
+  const encodedSlug = encodeURIComponent(slug);
+  const escapedName = name
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  return `<a href="${safeOrigin}/loja/${encodedSlug}" target="_blank" rel="noopener noreferrer"><img src="${safeOrigin}/embed/badge/${encodedSlug}" alt="${escapedName} na SaaS Town" /></a>`;
+}
+
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -79,6 +92,7 @@ export function FounderDashboardModal() {
   const [editWebsiteUrl, setEditWebsiteUrl] = useState('');
   const [editDemoUrl, setEditDemoUrl] = useState('');
   const [editAccentColor, setEditAccentColor] = useState('#3b82f6');
+  const [editFacadeStyle, setEditFacadeStyle] = useState<FacadeStyle>('brick');
   const [editCouponDesc, setEditCouponDesc] = useState('');
   const [editCouponCode, setEditCouponCode] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
@@ -112,6 +126,7 @@ export function FounderDashboardModal() {
       setEditWebsiteUrl(data.store.websiteUrl);
       setEditDemoUrl(data.store.demoUrl ?? '');
       setEditAccentColor(data.store.accentColor);
+      setEditFacadeStyle(data.store.facadeStyle ?? 'brick');
       setEditCouponDesc(data.store.couponDescription ?? '');
       setEditCouponCode(data.store.couponCode ?? '');
       setConfirmDeactivate(false);
@@ -155,6 +170,7 @@ export function FounderDashboardModal() {
         websiteUrl: editWebsiteUrl.trim(),
         demoUrl: editDemoUrl.trim() || null,
         accentColor: editAccentColor,
+        facadeStyle: editFacadeStyle,
         couponDescription: editCouponDesc.trim() || null,
         couponCode: editCouponCode.trim() || null,
       });
@@ -544,6 +560,42 @@ export function FounderDashboardModal() {
                   </button>
                 </div>
 
+                {/* Selo ao Vivo Embeddable */}
+                <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-950/20 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-emerald-200">
+                      Selo ao Vivo para seu Site
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const snippet = buildLiveBadgeSnippet(
+                          window.location.origin,
+                          activeStore.slug,
+                          activeStore.name,
+                        );
+                        void navigator.clipboard?.writeText(snippet).catch(() => {});
+                        setFeedback('Snippet HTML do selo copiado!');
+                      }}
+                      className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      Copiar snippet HTML
+                    </button>
+                  </div>
+                  <img
+                    src={`/embed/badge/${encodeURIComponent(activeStore.slug)}`}
+                    alt={`${activeStore.name} na SaaS Town`}
+                    className="h-7 rounded"
+                  />
+                  <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
+                    {buildLiveBadgeSnippet(
+                      window.location.origin,
+                      activeStore.slug,
+                      activeStore.name,
+                    )}
+                  </pre>
+                </div>
+
                 <p className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
                   Alterações de frase, cor e cupom entram no ar na hora. Alterações de{' '}
                   <strong>nome, logo ou URLs</strong> em lojas aprovadas vão para revisão (mantendo
@@ -576,6 +628,21 @@ export function FounderDashboardModal() {
                         className="mt-1 h-8 w-16 rounded border border-slate-700 bg-slate-950"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-facade" className="block font-medium text-slate-200">
+                      Estilo de fachada
+                    </label>
+                    <select
+                      id="edit-facade"
+                      value={editFacadeStyle}
+                      onChange={(event) => setEditFacadeStyle(event.target.value as FacadeStyle)}
+                      className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                    >
+                      <option value="brick">Loja Urbana de Tijolo</option>
+                      <option value="corporate_tower">Torre Corporativa de Vidro</option>
+                    </select>
                   </div>
 
                   <div>

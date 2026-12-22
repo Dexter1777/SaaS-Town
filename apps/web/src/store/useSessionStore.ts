@@ -1,16 +1,23 @@
 import {
+  type ActiveBillboardSlot,
   type AuthUser,
   AVATAR_SKIN_IDS,
   type AvatarSkinId,
+  type DistrictId,
   INTENT_TAG_MAX_LENGTH,
   type PublicStoreDetail,
   type RoomId,
   STREET_1_ID,
   STREET_ROOM_ID,
   sanitizeDisplayName,
+  type TownBlockRecord,
 } from '@saas-town/shared';
 import { create } from 'zustand';
-import { buildDemoFallbackStores, type TownStateResponse } from '../network/apiClient.js';
+import {
+  buildDemoFallbackStores,
+  type TownLotState,
+  type TownStateResponse,
+} from '../network/apiClient.js';
 
 const STORAGE_KEY = 'saas_town_session_v1';
 
@@ -117,17 +124,25 @@ interface SessionState extends PersistedSession {
   socketConnected: boolean;
   isProfileModalOpen: boolean;
 
-  // Phase 2: Auth, Town State & Modals
+  // Phase 2 & 4: Auth, Town State, Expansion, Billboards & Modals
   authUser: AuthUser | null;
   authLoading: boolean;
   founderStoresCount: number;
   townStores: PublicStoreDetail[];
+  townLots: TownLotState[];
   reservedLotIndices: number[];
+  reservedLotKeys: string[];
+  unlockedBlocks: TownBlockRecord[];
+  billboards: ActiveBillboardSlot[];
+  districtOnlineCounts: Record<DistrictId, number>;
+  selectedOutdoor: ActiveBillboardSlot | null;
+  isMinimapOpen: boolean;
   activeStoreSlug: string | null;
   activeModal: ActiveModalKind;
   authModalMode: AuthModalMode;
   authModalToken: string | null;
   preselectedLotIndex: number | null;
+  preselectedStreetId: string | null;
   activeVoiceZoneId: string | null;
   activeVoiceZoneLabel: string | null;
 
@@ -155,13 +170,20 @@ interface SessionState extends PersistedSession {
   applyTownState: (state: TownStateResponse) => void;
   upsertTownStore: (store: PublicStoreDetail) => void;
   removeTownStore: (slug: string, lotIndex?: number | null) => void;
-  markLotReserved: (lotIndex: number) => void;
+  markLotReserved: (lotIndex: number, streetId?: string) => void;
+  addUnlockedBlock: (block: TownBlockRecord) => void;
+  setBillboards: (slots: ActiveBillboardSlot[]) => void;
+  setDistrictOnlineCounts: (counts: Partial<Record<DistrictId, number>>) => void;
+  setSelectedOutdoor: (slot: ActiveBillboardSlot | null) => void;
+  setMinimapOpen: (open: boolean) => void;
+  toggleMinimap: () => void;
   openModal: (
     modal: ActiveModalKind,
     opts?: {
       authMode?: AuthModalMode;
       token?: string | null;
       lotIndex?: number | null;
+      streetId?: string | null;
       voiceRoomId?: string | null;
       voiceRoomLabel?: string | null;
     },
@@ -170,7 +192,21 @@ interface SessionState extends PersistedSession {
 }
 
 const initial = loadPersistedSession();
-const fallbackStreet1Stores = buildDemoFallbackStores().filter((s) => s.streetId === STREET_1_ID);
+const fallbackStores = buildDemoFallbackStores();
+const DEFAULT_DISTRICT_COUNTS: Record<DistrictId, number> = {
+  'vendas-marketing': 0,
+  'ia-dados': 0,
+  'dev-produto': 0,
+  'financas-ops': 0,
+  'praca-central': 0,
+};
+
+function defaultMinimapOpen(): boolean {
+  if (typeof window === 'undefined') {
+    return true;
+  }
+  return window.innerWidth >= 768;
+}
 
 export const useSessionStore = create<SessionState>((set, get) => ({
   ...initial,
@@ -184,13 +220,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   authUser: null,
   authLoading: true,
   founderStoresCount: 0,
-  townStores: fallbackStreet1Stores,
+  townStores: fallbackStores,
+  townLots: [],
   reservedLotIndices: [],
+  reservedLotKeys: [],
+  unlockedBlocks: [],
+  billboards: [],
+  districtOnlineCounts: { ...DEFAULT_DISTRICT_COUNTS },
+  selectedOutdoor: null,
+  isMinimapOpen: defaultMinimapOpen(),
   activeStoreSlug: null,
   activeModal: null,
   authModalMode: 'login',
   authModalToken: null,
   preselectedLotIndex: null,
+  preselectedStreetId: null,
   activeVoiceZoneId: null,
   activeVoiceZoneLabel: null,
 
@@ -291,19 +335,31 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   applyTownState: (state) => {
     const stores: PublicStoreDetail[] = [];
     const reserved: number[] = [];
+    const reservedKeys: string[] = [];
 
     for (const lot of state.lots) {
+      const streetId = lot.streetId ?? STREET_1_ID;
       if (lot.store && (lot.status === 'demo' || lot.status === 'approved')) {
         stores.push(lot.store);
       } else if (lot.status === 'pending') {
-        reserved.push(lot.lotIndex);
+        if (streetId === STREET_1_ID) {
+          reserved.push(lot.lotIndex);
+        }
+        reservedKeys.push(`${streetId}:${lot.lotIndex}`);
       }
     }
 
-    set({
+    set((curr) => ({
       townStores: stores,
+      townLots: state.lots,
       reservedLotIndices: reserved,
-    });
+      reservedLotKeys: reservedKeys,
+      unlockedBlocks: state.unlockedBlocks ?? curr.unlockedBlocks,
+      billboards: state.billboards ?? curr.billboards,
+      districtOnlineCounts: state.districtOnlineCounts
+        ? { ...DEFAULT_DISTRICT_COUNTS, ...state.districtOnlineCounts }
+        : curr.districtOnlineCounts,
+    }));
   },
 
   upsertTownStore: (store) => {
@@ -318,33 +374,71 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         ),
     );
     const nextReserved =
-      store.lotIndex !== null
+      store.lotIndex !== null && store.streetId === STREET_1_ID
         ? curr.reservedLotIndices.filter((idx) => idx !== store.lotIndex)
         : curr.reservedLotIndices;
+    const nextReservedKeys =
+      store.lotIndex !== null
+        ? curr.reservedLotKeys.filter((k) => k !== `${store.streetId}:${store.lotIndex}`)
+        : curr.reservedLotKeys;
 
     set({
       townStores: [...filtered, store],
       reservedLotIndices: nextReserved,
+      reservedLotKeys: nextReservedKeys,
     });
   },
 
   removeTownStore: (slug, lotIndex) => {
     const curr = get();
+    const target = curr.townStores.find((s) => s.slug === slug);
     set({
       townStores: curr.townStores.filter((existing) => existing.slug !== slug),
       reservedLotIndices:
-        typeof lotIndex === 'number'
+        typeof lotIndex === 'number' && (!target || target.streetId === STREET_1_ID)
           ? curr.reservedLotIndices.filter((idx) => idx !== lotIndex)
           : curr.reservedLotIndices,
+      reservedLotKeys:
+        typeof lotIndex === 'number' && target
+          ? curr.reservedLotKeys.filter((k) => k !== `${target.streetId}:${lotIndex}`)
+          : curr.reservedLotKeys,
     });
   },
 
-  markLotReserved: (lotIndex) => {
+  markLotReserved: (lotIndex, streetId = STREET_1_ID) => {
     const curr = get();
-    if (!curr.reservedLotIndices.includes(lotIndex)) {
-      set({ reservedLotIndices: [...curr.reservedLotIndices, lotIndex] });
-    }
+    const key = `${streetId}:${lotIndex}`;
+    set({
+      reservedLotIndices:
+        streetId === STREET_1_ID && !curr.reservedLotIndices.includes(lotIndex)
+          ? [...curr.reservedLotIndices, lotIndex]
+          : curr.reservedLotIndices,
+      reservedLotKeys: curr.reservedLotKeys.includes(key)
+        ? curr.reservedLotKeys
+        : [...curr.reservedLotKeys, key],
+    });
   },
+
+  addUnlockedBlock: (block) => {
+    const curr = get();
+    if (
+      curr.unlockedBlocks.some(
+        (b) => b.streetId === block.streetId && b.blockIndex === block.blockIndex,
+      )
+    ) {
+      return;
+    }
+    set({ unlockedBlocks: [...curr.unlockedBlocks, block] });
+  },
+
+  setBillboards: (slots) => set({ billboards: slots }),
+
+  setDistrictOnlineCounts: (counts) =>
+    set({ districtOnlineCounts: { ...DEFAULT_DISTRICT_COUNTS, ...counts } }),
+
+  setSelectedOutdoor: (slot) => set({ selectedOutdoor: slot }),
+  setMinimapOpen: (open) => set({ isMinimapOpen: open }),
+  toggleMinimap: () => set((state) => ({ isMinimapOpen: !state.isMinimapOpen })),
 
   openModal: (modal, opts) =>
     set((state) => ({
@@ -352,6 +446,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       authModalMode: opts?.authMode ?? (modal === 'auth' ? 'login' : state.authModalMode),
       authModalToken: opts?.token !== undefined ? opts.token : null,
       preselectedLotIndex: opts?.lotIndex !== undefined ? opts.lotIndex : null,
+      preselectedStreetId: opts?.streetId !== undefined ? opts.streetId : null,
       activeVoiceZoneId: opts?.voiceRoomId !== undefined ? opts.voiceRoomId : null,
       activeVoiceZoneLabel: opts?.voiceRoomLabel !== undefined ? opts.voiceRoomLabel : null,
     })),
@@ -361,6 +456,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       activeModal: null,
       authModalToken: null,
       preselectedLotIndex: null,
+      preselectedStreetId: null,
       activeVoiceZoneId: null,
       activeVoiceZoneLabel: null,
     }),

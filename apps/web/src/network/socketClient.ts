@@ -4,6 +4,7 @@ import {
   type ChatMessagePayload,
   type ChatSendAck,
   type ClientToServerEvents,
+  type DistrictId,
   type PlayerMovedPayload,
   type PlayerMovePayload,
   type PlayerPositionCorrectedPayload,
@@ -313,6 +314,21 @@ class SaaSTownSocketClient {
       useVoiceStore.getState().setOfficePresenceSnapshot(payload.presences);
       this.handlers?.onTownStoresChanged?.();
     });
+
+    // Fase 4: Expansão automática de blocos e rodízio de outdoors
+    socket.on('block:unlocked', (payload) => {
+      useSessionStore.getState().addUnlockedBlock({
+        streetId: payload.streetId,
+        blockIndex: payload.blockIndex,
+        unlockedAt: payload.unlockedAt,
+      });
+      this.handlers?.onTownStoresChanged?.();
+    });
+
+    socket.on('billboards:rotated', (payload) => {
+      useSessionStore.getState().setBillboards(payload.slots);
+      this.handlers?.onTownStoresChanged?.();
+    });
   }
 
   public disconnect(): void {
@@ -401,13 +417,25 @@ class SaaSTownSocketClient {
     });
   }
 
-  public async teleportLot(lotIndex: number): Promise<PlayerTeleportAck> {
+  public teleportToDistrict(districtId: DistrictId): void {
     if (!this.socket?.connected) {
-      this.pendingInitialLotIndex = lotIndex;
+      return;
+    }
+    this.socket.emit('player:teleport_district', { districtId });
+  }
+
+  public async teleportLot(
+    input: number | { streetId?: string; lotIndex: number } | { storeSlug: string },
+  ): Promise<PlayerTeleportAck> {
+    const payload = typeof input === 'number' ? { lotIndex: input } : input;
+    if (!this.socket?.connected) {
+      if ('lotIndex' in payload) {
+        this.pendingInitialLotIndex = payload.lotIndex;
+      }
       return { ok: false, error: 'offline' };
     }
     return new Promise((resolve) => {
-      this.socket?.emit('player:teleport_lot', { lotIndex }, (ack) => {
+      this.socket?.emit('player:teleport_lot', payload, (ack) => {
         if (ack.ok && ack.players) {
           this.replaceRoomBucket(ack.self.roomId, ack.players, ack.self.actorKey);
         }

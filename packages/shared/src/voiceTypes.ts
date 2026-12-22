@@ -7,9 +7,11 @@ import type { AvatarSkinId } from './types.js';
 export type VoiceRoomId = `voice:${string}`;
 
 export type ZoneVoiceRoomId = `voice:plaza:${string}` | `voice:office:${string}`;
+export type StreetVoiceRoomId = `voice:street:${string}`;
 
 const PLAZA_PREFIX = 'voice:plaza:';
 const OFFICE_PREFIX = 'voice:office:';
+const STREET_PREFIX = 'voice:street:';
 
 export function plazaVoiceRoomId(tableId: string): VoiceRoomId {
   return `${PLAZA_PREFIX}${tableId}`;
@@ -19,11 +21,27 @@ export function officeVoiceRoomId(storeSlug: string): VoiceRoomId {
   return `${OFFICE_PREFIX}${storeSlug}`;
 }
 
+export function streetVoiceRoomId(callId: string): VoiceRoomId {
+  return `${STREET_PREFIX}${callId}`;
+}
+
 export function isZoneVoiceRoom(roomId: VoiceRoomId): roomId is ZoneVoiceRoomId {
   return (
     (roomId.startsWith(PLAZA_PREFIX) && roomId.length > PLAZA_PREFIX.length) ||
     (roomId.startsWith(OFFICE_PREFIX) && roomId.length > OFFICE_PREFIX.length)
   );
+}
+
+export function isStreetVoiceRoom(roomId: VoiceRoomId): roomId is StreetVoiceRoomId {
+  return roomId.startsWith(STREET_PREFIX) && roomId.length > STREET_PREFIX.length;
+}
+
+export function isValidVoiceRoomId(roomId: string): roomId is VoiceRoomId {
+  if (!roomId.startsWith('voice:')) {
+    return false;
+  }
+  const candidate = roomId as VoiceRoomId;
+  return isZoneVoiceRoom(candidate) || isStreetVoiceRoom(candidate);
 }
 
 export function parseOfficeVoiceSlug(roomId: VoiceRoomId): string | null {

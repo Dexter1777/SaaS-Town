@@ -1,4 +1,4 @@
-import { BLOCK0_LAYOUT, type Rect, TILE_SIZE } from '@saas-town/shared';
+import { ALL_LOTS, BLOCK0_LAYOUT, type Rect, TILE_SIZE } from '@saas-town/shared';
 import { TILE_INDICES } from '../assets/assetManifest.js';
 
 function setTile(grid: number[][], col: number, row: number, tileIndex: number): void {
@@ -23,82 +23,87 @@ function fillRectTiles(grid: number[][], rect: Rect, tileIndex: number): void {
 }
 
 /**
- * Constrói a matriz 2D (30 linhas x 48 colunas) de índices de tiles 16x16
- * derivada diretamente de `BLOCK0_LAYOUT` para garantir alinhamento 1:1 com colisões.
+ * Constrói a matriz 2D (84 linhas x 108 colunas = 1728x1344 px) da Metrópole Corporativa,
+ * derivada diretamente de `BLOCK0_LAYOUT` para alinhamento 1:1 com colisões.
  */
 export function buildBlock0TileData(): number[][] {
   const { widthTiles, heightTiles } = BLOCK0_LAYOUT;
 
   const grid: number[][] = Array.from({ length: heightTiles }, (_, row) =>
     Array.from({ length: widthTiles }, (_, col) => {
-      const isFlower = (row * 17 + col * 31) % 19 === 0;
+      const isFlower = (row * 17 + col * 31) % 23 === 0;
       return isFlower ? TILE_INDICES.grass_flower : TILE_INDICES.grass_base;
     }),
   );
 
-  // Calçada comercial norte (com meio-fio na borda sul voltada para a pista)
-  fillRectTiles(grid, BLOCK0_LAYOUT.northSidewalkBand, TILE_INDICES.sidewalk_light);
-  const northCurbRow =
-    Math.floor(
-      (BLOCK0_LAYOUT.northSidewalkBand.y + BLOCK0_LAYOUT.northSidewalkBand.height) / TILE_SIZE,
-    ) - 1;
-  const northStartCol = Math.floor(BLOCK0_LAYOUT.northSidewalkBand.x / TILE_SIZE);
-  const northEndCol = Math.ceil(
-    (BLOCK0_LAYOUT.northSidewalkBand.x + BLOCK0_LAYOUT.northSidewalkBand.width) / TILE_SIZE,
-  );
-  for (let col = northStartCol; col < northEndCol; col += 1) {
-    setTile(grid, col, northCurbRow, TILE_INDICES.sidewalk_curb_south);
+  // 1. Calçadas de todos os 4 distritos + Boulevard Corporativo
+  for (const band of BLOCK0_LAYOUT.sidewalkBands) {
+    fillRectTiles(grid, band, TILE_INDICES.sidewalk_light);
   }
 
-  // Passagem central de pedestres entre os lotes 2 e 3 (alinhada à faixa)
-  fillRectTiles(grid, { x: 368, y: 64, width: 32, height: 112 }, TILE_INDICES.sidewalk_light);
-
-  // Lotes da Rua 1: lotes livres em grama de lote disponível, lotes demo com base de calçada/soleira
-  for (const lot of BLOCK0_LAYOUT.lots) {
-    if (lot.status === 'free') {
-      fillRectTiles(grid, lot.bounds, TILE_INDICES.free_lot_grass);
-    } else {
-      fillRectTiles(grid, lot.bounds, TILE_INDICES.sidewalk_light);
+  // Passagens centrais entre lotes nos 4 distritos
+  const alleyXs = [368, 1328];
+  const alleyYs = [64, 784];
+  for (const ax of alleyXs) {
+    for (const ay of alleyYs) {
+      fillRectTiles(grid, { x: ax, y: ay, width: 32, height: 112 }, TILE_INDICES.sidewalk_light);
     }
   }
 
-  // Pista de asfalto
-  fillRectTiles(grid, BLOCK0_LAYOUT.roadBand, TILE_INDICES.asphalt_base);
+  // 2. Piso base dos 40 lotes (iniciais + blocos de expansão)
+  for (const lot of ALL_LOTS) {
+    fillRectTiles(
+      grid,
+      lot.bounds,
+      lot.status === 'free' ? TILE_INDICES.free_lot_grass : TILE_INDICES.sidewalk_light,
+    );
+  }
 
-  // Faixa tracejada central no asfalto (evitando sobrepor a faixa de pedestres)
-  const roadStartRow = Math.floor(BLOCK0_LAYOUT.roadBand.y / TILE_SIZE);
-  const roadRows = Math.floor(BLOCK0_LAYOUT.roadBand.height / TILE_SIZE);
-  const centerDashRow = roadStartRow + Math.floor(roadRows / 2);
-  const roadStartCol = Math.floor(BLOCK0_LAYOUT.roadBand.x / TILE_SIZE);
-  const roadEndCol = Math.ceil(
-    (BLOCK0_LAYOUT.roadBand.x + BLOCK0_LAYOUT.roadBand.width) / TILE_SIZE,
-  );
+  // 3. Avenidas horizontais e Boulevard Corporativo vertical
+  for (const road of BLOCK0_LAYOUT.roadBands) {
+    fillRectTiles(grid, road, TILE_INDICES.asphalt_base);
 
-  for (let col = roadStartCol; col < roadEndCol; col += 1) {
-    if (col % 3 !== 0) {
-      setTile(grid, col, centerDashRow, TILE_INDICES.asphalt_dash_h);
+    const isHorizontal = road.width >= road.height;
+    const startCol = Math.floor(road.x / TILE_SIZE);
+    const endCol = Math.ceil((road.x + road.width) / TILE_SIZE);
+    const startRow = Math.floor(road.y / TILE_SIZE);
+    const endRow = Math.ceil((road.y + road.height) / TILE_SIZE);
+
+    if (isHorizontal) {
+      const centerRow = startRow + Math.floor((endRow - startRow) / 2);
+      for (let col = startCol; col < endCol; col += 1) {
+        if (col % 3 !== 0) {
+          setTile(grid, col, centerRow, TILE_INDICES.asphalt_dash_h);
+        }
+      }
+      // Meio-fio nas calçadas adjacentes acima e abaixo
+      if (startRow - 1 >= 0) {
+        for (let col = startCol; col < endCol; col += 1) {
+          setTile(grid, col, startRow - 1, TILE_INDICES.sidewalk_curb_south);
+        }
+      }
+      if (endRow < heightTiles) {
+        for (let col = startCol; col < endCol; col += 1) {
+          setTile(grid, col, endRow, TILE_INDICES.sidewalk_curb_north);
+        }
+      }
     }
   }
 
-  // Marcação única e centralizada ("P") em cada vaga de estacionamento
-  setTile(grid, 8, roadStartRow + 1, TILE_INDICES.parking_mark);
-  setTile(grid, 37, roadStartRow + roadRows - 2, TILE_INDICES.parking_mark);
+  // Marcação única e centralizada ("P") nas vagas estacionadas da Rua 1
+  const northRoadRow = Math.floor(BLOCK0_LAYOUT.roadBand.y / TILE_SIZE);
+  const northRoadRows = Math.floor(BLOCK0_LAYOUT.roadBand.height / TILE_SIZE);
+  setTile(grid, 8, northRoadRow + 1, TILE_INDICES.parking_mark);
+  setTile(grid, 37, northRoadRow + northRoadRows - 2, TILE_INDICES.parking_mark);
+  setTile(grid, 68, northRoadRow + 1, TILE_INDICES.parking_mark);
+  setTile(grid, 97, northRoadRow + northRoadRows - 2, TILE_INDICES.parking_mark);
 
-  // Faixa de pedestres em `BLOCK0_LAYOUT.crosswalkRect`
-  fillRectTiles(grid, BLOCK0_LAYOUT.crosswalkRect, TILE_INDICES.crosswalk_stripe);
-
-  // Calçada sul (com meio-fio na borda norte voltada para a pista)
-  fillRectTiles(grid, BLOCK0_LAYOUT.southSidewalkBand, TILE_INDICES.sidewalk_light);
-  const southCurbRow = Math.floor(BLOCK0_LAYOUT.southSidewalkBand.y / TILE_SIZE);
-  const southStartCol = Math.floor(BLOCK0_LAYOUT.southSidewalkBand.x / TILE_SIZE);
-  const southEndCol = Math.ceil(
-    (BLOCK0_LAYOUT.southSidewalkBand.x + BLOCK0_LAYOUT.southSidewalkBand.width) / TILE_SIZE,
-  );
-  for (let col = southStartCol; col < southEndCol; col += 1) {
-    setTile(grid, col, southCurbRow, TILE_INDICES.sidewalk_curb_north);
+  // 4. Todas as faixas de pedestres
+  for (const crosswalk of BLOCK0_LAYOUT.crosswalkRects) {
+    fillRectTiles(grid, crosswalk, TILE_INDICES.crosswalk_stripe);
   }
 
-  // Praça Central (ao sul da calçada sul)
+  // 5. Praça Central (coordenadas preservadas das Fases anteriores)
   const plaza = BLOCK0_LAYOUT.plazaRect;
   const plazaStartCol = Math.floor(plaza.x / TILE_SIZE);
   const plazaEndCol = Math.ceil((plaza.x + plaza.width) / TILE_SIZE);
@@ -121,7 +126,7 @@ export function buildBlock0TileData(): number[][] {
     }
   }
 
-  // Abertura de acesso central entre a calçada sul e a Praça Central
+  // Acesso central entre calçada sul da Rua 1 e Praça Central
   for (let col = 22; col <= 25; col += 1) {
     setTile(grid, col, plazaStartRow, TILE_INDICES.plaza_cobble);
   }

@@ -1,4 +1,8 @@
-import type { PublicStoreDetail, StoreRemovedPayload } from '@saas-town/shared';
+import type {
+  BlockUnlockedPayload,
+  PublicStoreDetail,
+  StoreRemovedPayload,
+} from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthRepository } from '../db/authRepository.js';
@@ -34,6 +38,8 @@ export interface AdminRoutesOptions {
   onStoreCreated?: (store: PublicStoreDetail) => void;
   onStoreUpdated?: (store: PublicStoreDetail) => void;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
+  onBlockUnlocked?: (payload: BlockUnlockedPayload) => void;
+  onStoresChanged?: () => void;
 }
 
 export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOptions): void {
@@ -46,6 +52,8 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     onStoreCreated,
     onStoreUpdated,
     onStoreRemoved,
+    onBlockUnlocked,
+    onStoresChanged,
   } = options;
 
   app.get('/api/admin/stores', async (request, reply) => {
@@ -88,14 +96,26 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
 
     if (result.event === 'created' && result.publicStore) {
       onStoreCreated?.(result.publicStore);
+      const expansion = await storeRepo.checkAndUnlockExpansionBlock(result.store.streetId);
+      if (expansion.unlocked && expansion.block && onBlockUnlocked) {
+        onBlockUnlocked({
+          streetId: expansion.block.streetId,
+          blockIndex: expansion.block.blockIndex,
+          unlockedAt: expansion.block.unlockedAt,
+          newLotIndices: expansion.newLotIndices,
+        });
+      }
+      onStoresChanged?.();
     } else if (result.event === 'updated' && result.publicStore) {
       onStoreUpdated?.(result.publicStore);
+      onStoresChanged?.();
     } else if (result.event === 'removed') {
       onStoreRemoved?.({
         slug: result.store.slug,
         streetId: result.store.streetId,
         lotIndex: result.store.lotIndex,
       });
+      onStoresChanged?.();
     }
 
     return { store: result.store };

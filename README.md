@@ -2,12 +2,12 @@
 
 Cidade 2D em pixel art urbano 3/4 (tiles `16×16`) onde visitantes caminham em tempo real, conversam, entram em lojas de produtos SaaS e, com consentimento explícito, falam por voz.
 
-## Status Atual — Fase 3 concluída (Social)
+## Status Atual — Todas as 4 fases concluídas (pronto para lançamento/beta)
 
 - Monorepo TypeScript (`strict: true`) com npm workspaces:
-  - `packages/shared`: constantes, tipos, layouts/colisões da Rua 1 (`48×42` tiles com **Praça Central**) e interiores dinâmicos (`30×20` tiles), `SpatialGrid`, contratos Socket.IO/voz (`voiceTypes`, `plazaTypes`), tipos de autenticação/LGPD e tipos do painel founder/admin.
-  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com auth autocontida (`scrypt` + cookie `HttpOnly` + e-mail `nodemailer`/console), upload seguro de logo PNG/WEBP via `sharp`, fila admin, `pending_changes`, perguntas/leads privados, cupons protegidos, métricas deduplicadas, LGPD, Open Graph escapado contra XSS, **`VoiceManager` autoritativo**, presença ***"De plantão"***, Mural *"Estou procurando..."* e Quadro de Eventos.
-  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, Praça Central com 2 mesas de voz, Mural e Eventos, voz WebRTC consentida, interiores dinâmicos, painéis founder/admin, `/lojas`, `/loja/:slug`, `/privacidade` e `/termos`).
+  - `packages/shared`: constantes, tipos, layouts/colisões da **Metrópole 2×2** (`108×84` tiles = `1728×1344 px`, 4 distritos, Boulevard Corporativo, Praça Central e 40 lotes) e interiores dinâmicos (`30×20` tiles), `SpatialGrid`, contratos Socket.IO/voz/outdoors/expansão e tipos auth/LGPD/founder/admin.
+  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com auth autocontida (`scrypt` + cookie `HttpOnly` + e-mail `nodemailer`/console), upload seguro de logo PNG/WEBP via `sharp`, fila admin, `pending_changes`, perguntas/leads privados, cupons protegidos, métricas deduplicadas, LGPD, Open Graph escapado contra XSS, `VoiceManager` autoritativo (praça, escritório e rua ad-hoc), presença *"De plantão"*, Mural, Eventos, **expansão automática (`town_blocks`)**, **rodízio ponderado de outdoors (`30 s`)**, **selo SVG ao vivo (`GET /embed/badge/:slug`)** e serving SPA em produção.
+  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, Metrópole Corporativa com 4 distritos e torres de vidro, Praça Central, voz WebRTC consentida, minimapa com busca/rotas/teleporte, outdoors clicáveis, interiores dinâmicos, painéis founder/admin, selo ao vivo, `/lojas`, `/loja/:slug`, `/privacidade` e `/termos`).
 
 As fontes de verdade ficam em `docs/design-v2.pdf`, `docs/conceitos/` e `docs/decisoes.md`.
 
@@ -58,6 +58,41 @@ docker compose -f docker-compose.coturn.yml up -d
 ```
 
 Configure `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` e (opcional) `VOICE_FORCE_TURN=true` no `.env` local. Sem `TURN_URLS`, `VOICE_FORCE_TURN` é ignorado automaticamente para não travar o dev local.
+
+## Docker (Produção)
+
+O `Dockerfile` na raiz é multi-stage (Node 22) e compila `shared`, `server` e `web`, servindo o bundle SPA direto pelo Fastify na porta `3001`:
+
+```bash
+docker build -t saas-town .
+docker run -d --name saas-town -p 3001:3001 \
+  -v saas_town_data:/data \
+  -e COOKIE_SECRET="troque-por-um-segredo-forte" \
+  -e WEB_URL="https://seu-dominio.com" \
+  -e ADMIN_EMAIL="admin@seu-dominio.com" \
+  -e ADMIN_PASSWORD="troque-por-uma-senha-forte" \
+  saas-town
+```
+
+## Teste de Carga (`npm run test:load`)
+
+O script `apps/server/scripts/load-test.ts` sobe o servidor em porta efêmera (`:memory:`), conecta **100 clientes Socket.IO simultâneos** nos 4 distritos, executa 10 ticks de movimento + 1 rodada de chat por cliente e reporta latência/memória:
+
+```bash
+npm run test:load
+```
+
+Benchmark real obtido na Fase 4: `100` clientes, `1000` pacotes de movimento em `221.8 ms`, `joinLatency p50: 125.8 ms / p95: 241.4 ms`, `chatLatency p50: 151.3 ms / p95: 155.1 ms`, `heapUsed: 41.2 MB`, `rss: 224.3 MB`, **`0` erros**.
+
+## Guia de Teste Manual — Fase 4 (Metrópole Corporativa & Escala)
+
+1. Execute `npm run dev` e abra `http://localhost:5173`.
+2. **Metrópole 4 distritos + Boulevard + Torres Corporativas:** caminhe para leste pelo Boulevard Corporativo vertical para visitar **`IA & Dados`** (`MetricPulse` e `SyncAI` com fachada de torre de vidro), e para sul para **`Dev & Produto`** e **`Finanças & Ops`**, observando as 5 torres marco e barreiras de expansão.
+3. **Minimapa, rotas e teleporte:** use o **Minimapa** (canto inferior esquerdo; botão `Mapa` no mobile) para ver a contagem online por distrito, buscar uma loja, filtrar por rota de perfil (`Agências`, `E-commerce`, `Solo Founders`, `Vendas`, `IA`) e teleportar direto para qualquer distrito ou porta de loja (*"Ir até a loja"*).
+4. **Outdoors rotativos clicáveis:** clique em um outdoor de calçada, telhado ou topo de torre para abrir o card da loja e ir direto até ela (registra `outdoor_click` e rotaciona a cada `30 s`, priorizando recém-inauguradas e recomendações verificadas).
+5. **Expansão automática:** ocupe lotes de uma rua até restar `<= 1` lote livre; confirme o desbloqueio automático do bloco de expansão (lotes `6..9`), remoção das barreiras ao vivo (`block:unlocked`) e liberação para novos cadastros.
+6. **Voz ad-hoc na rua:** clique em outro avatar na rua → **Convidar para voz** (confirme que o microfone só abre após aceite explícito e permanece ativo ao caminhar pela rua).
+7. **Selo ao vivo embeddable:** acesse `http://127.0.0.1:3001/embed/badge/flowcrm` (e copie o snippet HTML em **Painel do Founder → Editar & Divulgar**). Com o dono online na loja, o selo alterna para **"Escritório online"** (cache `max-age=15`).
 
 ## Guia de Teste Manual — Fase 3 (Social)
 

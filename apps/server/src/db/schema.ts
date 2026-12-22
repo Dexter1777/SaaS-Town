@@ -28,6 +28,7 @@ export const saasStores = sqliteTable('saas_stores', {
   couponDescription: text('coupon_description'),
   isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false),
   hasInterior: integer('has_interior', { mode: 'boolean' }).notNull().default(false),
+  facadeStyle: text('facade_style').notNull().default('brick'),
   pendingChangesJson: text('pending_changes_json'),
   status: text('status').notNull().default('approved'),
   approvedAt: text('approved_at'),
@@ -192,6 +193,17 @@ export const plazaEvents = sqliteTable('plaza_events', {
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const townBlocks = sqliteTable(
+  'town_blocks',
+  {
+    id: text('id').primaryKey(),
+    streetId: text('street_id').notNull(),
+    blockIndex: integer('block_index').notNull(),
+    unlockedAt: text('unlocked_at').notNull(),
+  },
+  (table) => [uniqueIndex('idx_town_blocks_unique').on(table.streetId, table.blockIndex)],
+);
+
 export const CREATE_SAAS_STORES_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS saas_stores (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,6 +227,7 @@ export const CREATE_SAAS_STORES_TABLE_SQL = `
     coupon_description TEXT,
     is_demo INTEGER NOT NULL DEFAULT 0,
     has_interior INTEGER NOT NULL DEFAULT 0,
+    facade_style TEXT NOT NULL DEFAULT 'brick',
     pending_changes_json TEXT,
     status TEXT NOT NULL DEFAULT 'approved',
     approved_at TEXT,
@@ -370,5 +383,15 @@ export const CREATE_PHASE3_TABLES_SQL = `
     recurrence TEXT,
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`;
+
+export const CREATE_PHASE4_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS town_blocks (
+    id TEXT PRIMARY KEY,
+    street_id TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    unlocked_at TEXT NOT NULL,
+    UNIQUE(street_id, block_index)
   );
 `;

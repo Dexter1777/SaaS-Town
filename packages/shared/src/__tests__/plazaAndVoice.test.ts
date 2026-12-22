@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCK0_HEIGHT_PX, PLAYER_HITBOX, PLAZA_VOICE_TABLES } from '../constants.js';
+import {
+  BLOCK0_HEIGHT_PX,
+  BLOCK0_WIDTH_PX,
+  PLAYER_HITBOX,
+  PLAZA_VOICE_TABLES,
+} from '../constants.js';
 import { BLOCK0_LAYOUT, getFootHitbox, rectsOverlap } from '../mapLayout.js';
 import type { Rect } from '../types.js';
 import {
@@ -20,8 +25,9 @@ function rectInside(inner: Rect, outer: Rect): boolean {
 }
 
 describe('Praça Central layout', () => {
-  it('expands the world to 672px and keeps the original spawn and street bands', () => {
-    expect(BLOCK0_HEIGHT_PX).toBe(672);
+  it('expands the world to the metropolis dimensions and keeps the original spawn and street bands', () => {
+    expect(BLOCK0_HEIGHT_PX).toBe(1344);
+    expect(BLOCK0_WIDTH_PX).toBe(1728);
     expect(BLOCK0_LAYOUT.spawn).toEqual({ x: 384, y: 208 });
     expect(BLOCK0_LAYOUT.southSidewalkBand).toEqual({ x: 16, y: 368, width: 736, height: 80 });
     expect(BLOCK0_LAYOUT.plazaRect).toEqual({ x: 112, y: 448, width: 544, height: 192 });
@@ -82,8 +88,8 @@ describe('Praça Central layout', () => {
     );
     expect(BLOCK0_LAYOUT.colliders.find((c) => c.id === 'border-south')?.rect).toEqual({
       x: 0,
-      y: 656,
-      width: 768,
+      y: BLOCK0_HEIGHT_PX - 16,
+      width: BLOCK0_WIDTH_PX,
       height: 16,
     });
   });

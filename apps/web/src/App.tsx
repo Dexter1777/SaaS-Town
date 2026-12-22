@@ -7,6 +7,8 @@ import { ChatBar } from './components/ChatBar.js';
 import { CreateStoreModal } from './components/CreateStoreModal.js';
 import { FounderDashboardModal } from './components/FounderDashboardModal.js';
 import { GuestEntryModal } from './components/GuestEntryModal.js';
+import { MinimapPanel } from './components/MinimapPanel.js';
+import { OutdoorCardModal } from './components/OutdoorCardModal.js';
 import { PlayerActionMenu } from './components/PlayerActionMenu.js';
 import { PlazaEventsModal } from './components/PlazaEventsModal.js';
 import { PlazaRequestsModal } from './components/PlazaRequestsModal.js';
@@ -270,6 +272,8 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       </div>
 
       <VoiceInviteToast />
+      <MinimapPanel />
+      <OutdoorCardModal />
       <GuestEntryModal />
       <PlayerActionMenu />
       <StoreKioskModal />

@@ -14,7 +14,8 @@
     "typecheck": "npm run build -w @saas-town/shared && npm run typecheck -w @saas-town/shared && npm run typecheck -w @saas-town/server && npm run typecheck -w @saas-town/web",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "test": "npm run build -w @saas-town/shared && npm run test -w @saas-town/shared && npm run test -w @saas-town/server && npm run test -w @saas-town/web"
+    "test": "npm run build -w @saas-town/shared && npm run test -w @saas-town/shared && npm run test -w @saas-town/server && npm run test -w @saas-town/web",
+    "test:load": "tsx apps/server/scripts/load-test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",

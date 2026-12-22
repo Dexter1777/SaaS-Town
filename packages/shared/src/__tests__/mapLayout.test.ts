@@ -19,10 +19,13 @@ import { DEMO_STORE_SEEDS } from '../seeds.js';
 const SOLID_RECTS = BLOCK0_LAYOUT.colliders.map((c) => c.rect);
 
 describe('BLOCK0_LAYOUT', () => {
-  it('uses 16x16 tiles and defines Rua 1 with 6 lots', () => {
+  it('uses 16x16 tiles and defines Rua 1 initial block with 6 lots', () => {
     expect(BLOCK0_LAYOUT.tileSize).toBe(TILE_SIZE);
     expect(BLOCK0_LAYOUT.streetId).toBe(STREET_1_ID);
-    expect(BLOCK0_LAYOUT.lots).toHaveLength(STREET_1_LOT_COUNT);
+    const street1Initial = BLOCK0_LAYOUT.lots.filter(
+      (lot) => lot.streetId === STREET_1_ID && lot.blockIndex === 0,
+    );
+    expect(street1Initial).toHaveLength(STREET_1_LOT_COUNT);
     expect(BLOCK0_LAYOUT.worldBounds).toEqual({
       x: 0,
       y: 0,
@@ -32,13 +35,16 @@ describe('BLOCK0_LAYOUT', () => {
   });
 
   it('places FlowCRM on lot 0, MailSpark on lot 2, and leaves 4 free lots', () => {
-    const byIndex = new Map(BLOCK0_LAYOUT.lots.map((lot) => [lot.lotIndex, lot]));
+    const street1Initial = BLOCK0_LAYOUT.lots.filter(
+      (lot) => lot.streetId === STREET_1_ID && lot.blockIndex === 0,
+    );
+    const byIndex = new Map(street1Initial.map((lot) => [lot.lotIndex, lot]));
     expect(byIndex.get(0)?.status).toBe('demo');
     expect(byIndex.get(0)?.storeSlug).toBe('flowcrm');
     expect(byIndex.get(2)?.status).toBe('demo');
     expect(byIndex.get(2)?.storeSlug).toBe('mailspark');
 
-    const freeLots = BLOCK0_LAYOUT.lots.filter((lot) => lot.status === 'free');
+    const freeLots = street1Initial.filter((lot) => lot.status === 'free');
     expect(freeLots.map((lot) => lot.lotIndex)).toEqual([1, 3, 4, 5]);
     for (const lot of freeLots) {
       expect(lot.label).toBe('Lote Livre +');

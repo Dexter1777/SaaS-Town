@@ -33,9 +33,9 @@ function assertValidPng(url: string): void {
 }
 
 describe('assetManifest', () => {
-  it('maps all 31 required AssetLogicalId entries completely', () => {
-    expect(REQUIRED_ASSET_IDS).toHaveLength(31);
-    expect(Object.keys(ASSET_MANIFEST)).toHaveLength(31);
+  it('maps all 35 required AssetLogicalId entries completely', () => {
+    expect(REQUIRED_ASSET_IDS).toHaveLength(35);
+    expect(Object.keys(ASSET_MANIFEST)).toHaveLength(35);
     expect(isManifestComplete()).toBe(true);
 
     for (const id of REQUIRED_ASSET_IDS) {
@@ -78,6 +78,13 @@ describe('assetManifest', () => {
 
   it('assigns expected depth rules and origins for ground, y-sort, and overhead assets', () => {
     expect(getAssetEntry('billboard_roof').depthRule).toBe('overhead');
+    expect(getAssetEntry('billboard_tower').depthRule).toBe('overhead');
+    expect(getAssetEntry('billboard_tower').originX).toBe(0.5);
+    expect(getAssetEntry('billboard_tower').originY).toBe(1);
+
+    expect(getAssetEntry('corporate_tower').depthRule).toBe('y-sort');
+    expect(getAssetEntry('corporate_tower').originX).toBe(0);
+    expect(getAssetEntry('corporate_tower').originY).toBe(0);
 
     for (const tileId of [
       'sidewalk',
@@ -115,6 +122,8 @@ describe('assetManifest', () => {
       'voice_table',
       'request_board',
       'events_board',
+      'corporate_tower_tall',
+      'expansion_barrier',
     ] as const;
 
     for (const propId of ySortProps) {
@@ -141,7 +150,7 @@ describe('assetManifest', () => {
 
   it('points every unique manifest URL to a non-empty valid PNG file under apps/web/public/', () => {
     const uniqueUrls = new Set(Object.values(ASSET_MANIFEST).map((entry) => entry.url));
-    expect(uniqueUrls.size).toBeGreaterThanOrEqual(26);
+    expect(uniqueUrls.size).toBeGreaterThanOrEqual(30);
 
     for (const url of uniqueUrls) {
       assertValidPng(url);

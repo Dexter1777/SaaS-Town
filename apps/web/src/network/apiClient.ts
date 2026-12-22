@@ -1,4 +1,5 @@
 import {
+  type ActiveBillboardSlot,
   type AdminReportItem,
   type AdminStoreReviewItem,
   type AdminUserSummary,
@@ -11,6 +12,7 @@ import {
   type CreatePlazaRequestInput,
   type CreateStoreInput,
   DEMO_STORE_SEEDS,
+  type DistrictId,
   type ForgotPasswordInput,
   type FounderStoreRecord,
   type HealthResponse,
@@ -29,6 +31,7 @@ import {
   type ResetPasswordInput,
   type StoreDashboardResponse,
   type StoreInteractionState,
+  type TownBlockRecord,
   type UpdateStoreInput,
   type UserDataExport,
   type UserStatus,
@@ -50,18 +53,24 @@ export interface CreateReportResponse {
 }
 
 export interface TownLotState {
+  streetId?: string;
   lotIndex: number;
-  status: 'demo' | 'approved' | 'pending' | 'free';
+  blockIndex?: number;
+  status: 'demo' | 'approved' | 'pending' | 'free' | 'locked';
   store: PublicStoreSummary | null;
 }
 
 export interface TownStateResponse {
-  street: {
+  street?: {
     id: string;
     name: string;
     lotCount: number;
   };
+  streets?: ReadonlyArray<{ id: string; name: string; shortName: string }>;
   lots: TownLotState[];
+  unlockedBlocks?: TownBlockRecord[];
+  billboards?: ActiveBillboardSlot[];
+  districtOnlineCounts?: Partial<Record<DistrictId, number>>;
 }
 
 export class ApiError extends Error {
@@ -111,6 +120,7 @@ export function buildDemoFallbackStores(): PublicStoreSummary[] {
     websiteUrl: seed.websiteUrl,
     demoUrl: seed.demoUrl,
     accentColor: seed.accentColor,
+    facadeStyle: seed.facadeStyle,
     isDemo: seed.isDemo,
     couponDescription: seed.couponDescription,
     hasInterior: seed.hasInterior,

@@ -7,6 +7,7 @@ import {
   CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL,
   CREATE_PHASE2_TABLES_SQL,
   CREATE_PHASE3_TABLES_SQL,
+  CREATE_PHASE4_TABLES_SQL,
   CREATE_REPORTS_TABLE_SQL,
   CREATE_SAAS_STORES_TABLE_SQL,
   CREATE_USER_BLOCKS_TABLE_SQL,
@@ -69,6 +70,9 @@ function ensureSaasStoresColumns(sqlite: Database.Database): void {
     sqlite.exec("ALTER TABLE saas_stores ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
     sqlite.exec('UPDATE saas_stores SET updated_at = COALESCE(created_at, CURRENT_TIMESTAMP);');
   }
+  if (!existing.has('facade_style')) {
+    sqlite.exec("ALTER TABLE saas_stores ADD COLUMN facade_style TEXT NOT NULL DEFAULT 'brick';");
+  }
 }
 
 export function createDatabase(
@@ -93,6 +97,7 @@ export function createDatabase(
   sqlite.exec(CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL);
   sqlite.exec(CREATE_PHASE2_TABLES_SQL);
   sqlite.exec(CREATE_PHASE3_TABLES_SQL);
+  sqlite.exec(CREATE_PHASE4_TABLES_SQL);
   sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);
 

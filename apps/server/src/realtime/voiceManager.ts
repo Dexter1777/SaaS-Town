@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
   BLOCK0_LAYOUT,
-  isZoneVoiceRoom,
+  isStreetVoiceRoom,
+  isValidVoiceRoomId,
   parseOfficeVoiceSlug,
   parsePlazaVoiceTableId,
   STREET_ROOM_ID,
@@ -101,6 +102,9 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
   };
 
   const getRoomLabel = async (voiceRoomId: VoiceRoomId): Promise<string> => {
+    if (isStreetVoiceRoom(voiceRoomId)) {
+      return 'Conversa na Rua';
+    }
     const tableId = parsePlazaVoiceTableId(voiceRoomId);
     if (tableId) {
       const hotspot = BLOCK0_LAYOUT.plazaHotspots.find((h) => h.voiceRoomId === voiceRoomId);
@@ -115,6 +119,10 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
   };
 
   const isActorInZone = (record: PlayerRecord, voiceRoomId: VoiceRoomId): boolean => {
+    if (isStreetVoiceRoom(voiceRoomId)) {
+      return record.roomId === STREET_ROOM_ID;
+    }
+
     const slug = parseOfficeVoiceSlug(voiceRoomId);
     if (slug) {
       return record.roomId === `store:${slug}`;
@@ -287,7 +295,7 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       return;
     }
 
-    if (!isZoneVoiceRoom(payload.voiceRoomId)) {
+    if (!isValidVoiceRoomId(payload.voiceRoomId)) {
       emitError(socketId, 'INVALID_ZONE', 'Zona de voz inválida.');
       return;
     }
@@ -363,7 +371,7 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       return;
     }
 
-    if (!isZoneVoiceRoom(payload.voiceRoomId)) {
+    if (!isValidVoiceRoomId(payload.voiceRoomId)) {
       emitError(socketId, 'INVALID_ZONE', 'Zona de voz inválida.');
       return;
     }

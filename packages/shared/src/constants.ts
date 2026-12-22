@@ -7,8 +7,29 @@ export const STREET_1_LOT_COUNT = 6;
 export const STREET_2_ID = 'ia-dados';
 export const STREET_2_NAME = 'IA & Dados';
 
-export const BLOCK0_WIDTH_TILES = 48;
-export const BLOCK0_HEIGHT_TILES = 42;
+export const STREET_3_ID = 'dev-produto';
+export const STREET_3_NAME = 'Dev & Produto';
+
+export const STREET_4_ID = 'financas-ops';
+export const STREET_4_NAME = 'Finanças & Ops';
+
+export const ALL_STREETS = [
+  { id: 'vendas-marketing', name: 'Vendas & Marketing', shortName: 'Vendas & Mkt' },
+  { id: 'ia-dados', name: 'IA & Dados', shortName: 'IA & Dados' },
+  { id: 'dev-produto', name: 'Dev & Produto', shortName: 'Dev & Prod' },
+  { id: 'financas-ops', name: 'Finanças & Ops', shortName: 'Finanças' },
+] as const;
+
+export const INITIAL_LOTS_PER_STREET = 6;
+export const EXPANSION_LOTS_PER_BLOCK = 4;
+export const MAX_LOTS_PER_STREET = 10;
+export const EXPANSION_FREE_LOTS_THRESHOLD = 1;
+
+export const BILLBOARD_ROTATION_MS = 30_000;
+export const BILLBOARD_NEW_STORE_WEIGHT = 3;
+
+export const BLOCK0_WIDTH_TILES = 108;
+export const BLOCK0_HEIGHT_TILES = 84;
 export const BLOCK0_WIDTH_PX = BLOCK0_WIDTH_TILES * TILE_SIZE;
 export const BLOCK0_HEIGHT_PX = BLOCK0_HEIGHT_TILES * TILE_SIZE;
 

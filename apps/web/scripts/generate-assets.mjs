@@ -2411,7 +2411,447 @@ function buildEventsBoard() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Avatar Spritesheets (64x128: 4 cols x 4 rows of 16x32 frames, 6 skins)
+// 6. Phase 4 Corporate Metropolis Props
+// ---------------------------------------------------------------------------
+
+function drawCurtainGlassPanel(canvas, x, y, w, h, darkMode = false) {
+  const deep = darkMode ? '#1e354d' : '#2d4a6e';
+  const mid = darkMode ? '#2f5375' : '#4d7aa8';
+  const light = darkMode ? '#528cb8' : '#8ec5f0';
+  const shine = darkMode ? '#a8dcf7' : '#d8f0ff';
+
+  canvas.fillRect(x, y, w, h, P.outline);
+  canvas.fillRect(x + 1, y + 1, w - 2, h - 2, mid);
+  // Subtle sky reflection gradient (darker at top overhang, lighter lower middle)
+  canvas.fillRect(x + 1, y + 1, w - 2, Math.max(2, Math.floor(h * 0.28)), deep);
+  canvas.hline(x + 1, y + h - 2, w - 2, deep);
+
+  // Diagonal mirrored sky sheen streaks
+  for (let i = 0; i < w + h; i += 1) {
+    const sx = x + 1 + i;
+    const sy = y + h - 2 - i;
+    if (sx < x + w - 1 && sy >= y + 1) {
+      canvas.set(sx, sy, light);
+      if (sx + 1 < x + w - 1) canvas.set(sx + 1, sy, shine);
+    }
+    const sx2 = x + 5 + i;
+    if (sx2 < x + w - 1 && sy >= y + 1 && i < h - 3) {
+      canvas.set(sx2, sy, light, 180);
+    }
+  }
+
+  // Thin vertical steel mullions every ~10px
+  for (let mx = x + 10; mx < x + w - 2; mx += 10) {
+    canvas.vline(mx, y + 1, h - 2, darkMode ? '#182838' : '#2a3d57');
+    canvas.vline(mx + 1, y + 1, h - 2, light, 90);
+  }
+}
+
+function buildCorporateTower() {
+  // 112x128 (7x8 tiles) modern 3-story mirrored glass SaaS building for lot facades
+  const c = new PixelCanvas(112, 128);
+
+  // Ground drop shadow
+  c.fillRect(2, 125, 108, 3, P.shadow, 100);
+
+  // Outer silhouette
+  c.fillRect(1, 1, 110, 125, P.outline);
+
+  // --- Modern Metallic Rooftop (y = 2..32) ---
+  c.fillRect(2, 2, 108, 30, '#8f99aa');
+  c.hline(2, 2, 108, '#cbd5e1');
+  c.hline(2, 3, 108, '#b0bac9');
+  c.vline(2, 2, 30, '#b0bac9');
+  c.vline(109, 2, 30, '#647082');
+
+  // Recessed slate roof deck
+  c.fillRect(6, 6, 100, 21, '#5d6778');
+  c.strokeRect(6, 6, 100, 21, P.outline);
+  for (let y = 7; y < 26; y += 1) {
+    for (let x = 7; x < 105; x += 1) {
+      const n = hash2d(x, y, 1103);
+      if (n < 0.12) c.set(x, y, '#4e5666');
+      else if (n > 0.88) c.set(x, y, '#707b8f');
+    }
+  }
+  c.vline(39, 7, 19, '#495160', 120);
+  c.vline(73, 7, 19, '#495160', 120);
+
+  // Roof access hatch (left)
+  c.fillRect(11, 9, 18, 13, P.outline);
+  c.fillRect(12, 10, 16, 11, '#94a3b8');
+  c.fillRect(12, 10, 16, 3, '#cbd5e1');
+  c.fillRect(14, 15, 5, 4, '#334155');
+  c.fillRect(12, 22, 16, 2, P.shadow, 80);
+
+  // Dual rooftop HVAC units (right)
+  for (const hx of [76, 91]) {
+    c.fillRect(hx, 9, 12, 11, P.outline);
+    c.fillRect(hx + 1, 10, 10, 9, '#a9b4c4');
+    c.fillRect(hx + 1, 10, 10, 3, '#dce3ed');
+    c.fillEllipse(hx + 6, 15, 2.5, 2.5, '#2b3342');
+    c.set(hx + 6, 15, '#cbd5e1');
+    c.fillRect(hx + 1, 20, 11, 2, P.shadow, 85);
+  }
+
+  // Sleek front metallic fascia & subtle cyan-blue architectural strip
+  c.hline(2, 32, 108, P.outline);
+  c.fillRect(2, 33, 108, 3, '#cbd5e1');
+  c.fillRect(2, 36, 108, 2, '#38bdf8');
+  c.hline(2, 36, 108, '#7dd3fc');
+  c.fillRect(2, 38, 108, 2, '#475569');
+  c.hline(2, 40, 108, P.outline);
+
+  // --- 3 Corporate Curtain-Wall Stories (y = 41..97) ---
+  // Light architectural concrete body & piers
+  c.fillRect(2, 41, 108, 84, '#cbd5e1');
+  c.vline(2, 41, 84, '#e2e8f0');
+  c.vline(3, 41, 84, '#f1f5f9');
+  c.vline(108, 41, 84, '#94a3b8');
+  c.vline(109, 41, 84, '#64748b');
+
+  // Story floor bands (y = 43..59, 63..79, 83..97)
+  const floorYs = [43, 62, 81];
+  for (let f = 0; f < floorYs.length; f += 1) {
+    const fy = floorYs[f];
+    const fh = 15;
+    // Left, center, and right wide mirrored glass bays
+    drawCurtainGlassPanel(c, 7, fy, 29, fh, false);
+    drawCurtainGlassPanel(c, 41, fy, 30, fh, false);
+    drawCurtainGlassPanel(c, 76, fy, 29, fh, false);
+
+    // Subtle interior office desk glow on middle story
+    if (f === 1) {
+      c.fillRect(10, fy + 10, 6, 3, '#fde68a', 110);
+      c.fillRect(52, fy + 10, 8, 3, '#bae6fd', 120);
+      c.fillRect(88, fy + 10, 6, 3, '#fde68a', 110);
+    }
+
+    // Concrete horizontal spandrel shadow line below each floor
+    c.hline(5, fy + fh, 102, '#e2e8f0');
+    c.hline(5, fy + fh + 1, 102, '#94a3b8');
+  }
+
+  // Sleek lobby overhang canopy (y = 97..101)
+  c.hline(2, 97, 108, P.outline);
+  c.fillRect(2, 98, 108, 2, '#64748b');
+  c.hline(2, 98, 108, '#94a3b8');
+  c.hline(2, 100, 108, P.outline);
+  c.hline(2, 101, 108, P.shadow, 105);
+
+  // --- Ground Floor Modern Lobby (y = 101..125) ---
+  c.fillRect(2, 101, 108, 24, '#e2e8f0');
+  c.fillRect(2, 101, 108, 2, '#94a3b8');
+  c.vline(108, 101, 24, '#94a3b8');
+
+  // Left & right floor-to-ceiling glowing lobby glass windows
+  for (const [wx, ww] of [
+    [7, 30],
+    [75, 30],
+  ]) {
+    c.fillRect(wx, 104, ww, 19, P.outline);
+    c.fillRect(wx + 1, 105, ww - 2, 17, '#3b5878');
+    // Warm modern lobby glow
+    c.fillRect(wx + 2, 109, ww - 4, 12, '#6895bd');
+    c.fillRect(wx + 2, 115, ww - 4, 6, '#fde68a', 120);
+    // Tiny lobby plant & monitor silhouettes
+    c.fillRect(wx + 4, 115, 4, 5, '#2b4a36');
+    c.fillRect(wx + 14, 112, 8, 5, '#1e293b');
+    c.fillRect(wx + 15, 113, 6, 3, '#7dd3fc');
+    // Diagonal lobby glass shine
+    for (let i = 0; i < 12; i += 1) {
+      c.set(wx + 5 + i, 118 - i, '#d8f0ff', 175);
+      c.set(wx + 7 + i, 118 - i, '#ffffff', 165);
+    }
+  }
+
+  // Center entrance recess (aligns with glass_door.png at x=40..72)
+  c.fillRect(40, 103, 32, 22, P.outline);
+  c.fillRect(41, 104, 30, 21, '#64748b');
+  c.fillRect(43, 106, 26, 19, '#d49548');
+
+  // Dark granite ground kickplate
+  c.fillRect(2, 123, 108, 3, '#475569');
+  c.hline(2, 123, 108, '#94a3b8');
+  c.hline(2, 125, 108, P.outline);
+
+  return c;
+}
+
+function buildCorporateTowerTall() {
+  // 128x160 (8x10 tiles) imposing boulevard corporate skyscraper landmark
+  const c = new PixelCanvas(128, 160);
+
+  // Wide soft ground shadow at base
+  c.fillEllipse(64, 155, 58, 4.5, P.shadow, 115);
+
+  // --- Telecom Antennas & Aviation Beacons (y = 2..18) ---
+  c.fillRect(28, 4, 3, 16, P.outline);
+  c.vline(29, 5, 14, '#cbd5e1');
+  c.fillRect(27, 2, 5, 3, P.outline);
+  c.fillRect(28, 3, 3, 1, '#ef4444'); // red beacon light
+
+  c.fillRect(97, 8, 2, 12, P.outline);
+  c.set(97, 7, '#ef4444');
+  c.set(98, 7, '#fca5a5');
+
+  // Satellite dish on right crown
+  c.fillRect(79, 14, 10, 6, P.outline);
+  c.fillRect(80, 15, 8, 4, '#cbd5e1');
+  c.hline(80, 15, 8, '#f1f5f9');
+
+  // --- Stepped Architectural Crown & Helipad Roof (y = 18..42) ---
+  c.fillRect(10, 18, 108, 22, P.outline);
+  c.fillRect(11, 19, 106, 20, '#3e4c61');
+  c.hline(11, 19, 106, '#8496ad');
+  c.fillRect(14, 21, 100, 13, '#4f5e73');
+  // Subtle helipad marking circle + H
+  c.fillEllipse(56, 27, 13, 5, '#3b4759');
+  c.fillEllipse(56, 27, 11, 4, '#4f5e73');
+  c.vline(53, 25, 5, '#facc15');
+  c.vline(59, 25, 5, '#facc15');
+  c.hline(53, 27, 7, '#facc15');
+
+  // Cyan/teal signature crown accent stripe
+  c.fillRect(8, 38, 112, 6, P.outline);
+  c.fillRect(9, 39, 110, 2, '#64748b');
+  c.fillRect(9, 41, 110, 2, '#0ea5e9');
+  c.hline(9, 41, 110, '#7dd3fc');
+
+  // --- Main Skyscraper Shaft (y = 44..128, 5 glass curtain stories) ---
+  c.fillRect(8, 44, 112, 111, P.outline);
+  c.fillRect(9, 45, 110, 109, '#2b394f');
+  // Chamfered sleek light steel corner pillars
+  c.fillRect(9, 45, 5, 109, '#64748b');
+  c.vline(9, 45, 109, '#cbd5e1');
+  c.vline(10, 45, 109, '#94a3b8');
+  c.fillRect(114, 45, 5, 109, '#475569');
+  c.vline(118, 45, 109, '#1e293b');
+
+  // Vertical glowing cyan architectural rib in center
+  c.fillRect(62, 45, 4, 79, '#334155');
+  c.vline(63, 45, 79, '#38bdf8');
+  c.vline(64, 45, 79, '#7dd3fc');
+
+  // 5 mirrored dark-cyan curtain wall stories
+  const stories = [47, 63, 79, 95, 111];
+  for (let s = 0; s < stories.length; s += 1) {
+    const sy = stories[s];
+    drawCurtainGlassPanel(c, 16, sy, 44, 13, true);
+    drawCurtainGlassPanel(c, 68, sy, 44, 13, true);
+
+    // Subtle lit interior executive windows
+    if (s % 2 === 0) {
+      c.fillRect(22, sy + 7, 7, 3, '#fde68a', 140);
+      c.fillRect(82, sy + 7, 9, 3, '#a5f3fc', 135);
+    } else {
+      c.fillRect(42, sy + 7, 8, 3, '#bae6fd', 135);
+      c.fillRect(98, sy + 7, 7, 3, '#fde68a', 120);
+    }
+
+    // Horizontal aluminum spandrel band
+    c.hline(14, sy + 13, 100, '#64748b');
+    c.hline(14, sy + 14, 100, '#1e293b');
+  }
+
+  // --- Grand Illuminated Ground-Floor Lobby (y = 126..155) ---
+  c.fillRect(6, 125, 116, 4, P.outline);
+  c.fillRect(7, 126, 114, 2, '#94a3b8');
+  c.hline(7, 126, 114, '#e2e8f0');
+  c.hline(7, 129, 114, P.shadow, 110);
+
+  // Warm marble base & tall lobby glass bays
+  c.fillRect(9, 129, 110, 25, '#475569');
+  // Left & right grand glowing lobby panes
+  for (const [lx, lw] of [
+    [14, 31],
+    [83, 31],
+  ]) {
+    c.fillRect(lx, 131, lw, 21, P.outline);
+    c.fillRect(lx + 1, 132, lw - 2, 19, '#2e4a69');
+    c.fillRect(lx + 2, 138, lw - 4, 12, '#fde68a', 135);
+    c.fillRect(lx + 2, 145, lw - 4, 5, '#fef3c7', 165);
+    for (let i = 0; i < 12; i += 1) {
+      c.set(lx + 4 + i, 148 - i, '#d8f0ff', 170);
+    }
+  }
+
+  // Center grand double glass revolving entrance
+  c.fillRect(48, 130, 32, 24, P.outline);
+  c.fillRect(49, 131, 30, 23, '#94a3b8');
+  c.fillRect(51, 133, 26, 20, '#fef08a');
+  c.fillRect(51, 133, 26, 6, '#f59e0b', 110);
+  c.vline(63, 133, 20, P.outline);
+  c.vline(64, 133, 20, P.outline);
+  // Subtle brass vertical handles
+  c.vline(61, 141, 5, '#92400e');
+  c.vline(66, 141, 5, '#92400e');
+
+  // Tiny manicured corporate planters flanking entrance
+  for (const px of [41, 80]) {
+    c.fillRect(px, 148, 7, 6, P.outline);
+    c.fillRect(px + 1, 149, 5, 4, '#64748b');
+    c.fillEllipse(px + 3, 146, 3.5, 2.5, P.treeDark);
+    c.fillEllipse(px + 3, 145, 2.5, 2, P.treeLight);
+    c.set(px + 2, 144, P.treeTip);
+  }
+
+  // Granite ground plinth
+  c.fillRect(8, 153, 112, 3, P.outline);
+  c.hline(9, 154, 110, '#94a3b8');
+
+  return c;
+}
+
+function buildExpansionBarrier() {
+  // 48x32 striped orange/white construction sawhorse + 2 flanking traffic cones
+  const c = new PixelCanvas(48, 32);
+
+  // Soft ground shadows
+  c.fillEllipse(24, 28, 16, 2.5, P.shadow, 100);
+  c.fillEllipse(6, 29, 4.5, 1.8, P.shadow, 100);
+  c.fillEllipse(42, 29, 4.5, 1.8, P.shadow, 100);
+
+  // Dark steel A-frame legs
+  for (const lx of [12, 32]) {
+    c.fillRect(lx, 12, 4, 17, P.outline);
+    c.vline(lx + 1, 13, 15, '#64748b');
+    c.vline(lx + 2, 13, 15, '#334155');
+  }
+  // Cross brace bar
+  c.fillRect(15, 24, 18, 2, '#334155');
+
+  // Helper to draw striped orange/white hazard plank
+  const drawHazardRail = (rx, ry, rw, rh) => {
+    c.fillRect(rx, ry, rw, rh, P.outline);
+    for (let y = ry + 1; y < ry + rh - 1; y += 1) {
+      for (let x = rx + 1; x < rx + rw - 1; x += 1) {
+        const stripe = Math.floor((x - rx + (y - ry)) / 5) % 2 === 0;
+        if (stripe) {
+          c.set(x, y, y === ry + 1 ? '#fb923c' : '#f97316');
+        } else {
+          c.set(x, y, y === ry + 1 ? '#ffffff' : '#e2e8f0');
+        }
+      }
+    }
+  };
+
+  drawHazardRail(8, 6, 32, 8);
+  drawHazardRail(10, 17, 28, 6);
+
+  // Tiny glowing amber warning beacons on top of barricade
+  for (const bx of [11, 34]) {
+    c.fillRect(bx, 3, 4, 4, P.outline);
+    c.fillRect(bx + 1, 4, 2, 2, '#facc15');
+    c.set(bx + 1, 4, '#fef9c3');
+  }
+
+  // Flanking pixel traffic cones (solid connected pyramid silhouette)
+  for (const cx of [2, 39]) {
+    // Dark rubber base
+    c.fillRect(cx, 27, 7, 3, P.outline);
+    c.hline(cx + 1, 28, 5, '#475569');
+    // Lower cone outline + orange fill
+    c.fillRect(cx + 1, 22, 5, 5, P.outline);
+    c.fillRect(cx + 2, 23, 3, 4, '#f97316');
+    c.hline(cx + 2, 24, 3, '#ffffff');
+    // Upper cone taper connected cleanly to lower body
+    c.fillRect(cx + 2, 18, 3, 5, P.outline);
+    c.vline(cx + 3, 19, 4, '#f97316');
+    c.set(cx + 3, 21, '#f8fafc');
+    // Blend inner white stripe seam into cone body
+    c.set(cx + 2, 22, '#f97316');
+    c.set(cx + 4, 22, '#f97316');
+    c.set(cx + 3, 22, '#f8fafc');
+    c.set(cx + 3, 23, '#fb923c');
+    c.set(cx + 3, 25, '#fb923c');
+  }
+
+  return c;
+}
+
+function buildBillboardTower() {
+  // 80x48 large corporate rooftop/boulevard billboard with dual steel truss & floodlights
+  const c = new PixelCanvas(80, 48);
+
+  // Dual heavy steel truss support legs (y = 33..46)
+  for (const lx of [14, 60]) {
+    c.fillRect(lx, 33, 6, 13, P.outline);
+    c.fillRect(lx + 1, 34, 4, 11, '#64748b');
+    c.vline(lx + 1, 34, 11, '#94a3b8');
+    c.vline(lx + 4, 34, 11, '#334155');
+    // Anchored steel base plate
+    c.fillRect(lx - 2, 44, 10, 3, P.outline);
+    c.hline(lx - 1, 45, 8, '#cbd5e1');
+  }
+  // Horizontal steel truss crossbars
+  c.fillRect(20, 37, 40, 2, P.outline);
+  c.hline(20, 38, 40, '#64748b');
+  c.fillRect(20, 41, 40, 2, P.outline);
+  // Subtle truss diagonal struts
+  for (let i = 0; i < 6; i += 1) {
+    c.set(22 + i, 37 + Math.floor(i / 2), '#475569');
+    c.set(57 - i, 37 + Math.floor(i / 2), '#475569');
+  }
+
+  // Top floodlight bar with 3 warm downward lamps (y = 1..6)
+  c.hline(12, 2, 56, P.outline);
+  c.hline(12, 3, 56, '#94a3b8');
+  for (const fx of [18, 38, 58]) {
+    c.fillRect(fx - 1, 1, 5, 4, P.outline);
+    c.fillRect(fx, 2, 3, 2, '#fef08a');
+    c.set(fx + 1, 3, '#ffffff');
+    // Soft light cone hitting upper frame edge
+    c.fillRect(fx - 2, 5, 7, 2, '#fef08a', 55);
+  }
+
+  // Outer sleek dark corporate bezel (y = 5..35)
+  c.fillRect(2, 5, 76, 30, P.outline);
+  c.fillRect(3, 6, 74, 28, '#475569');
+  c.hline(3, 6, 74, '#94a3b8');
+  c.hline(3, 33, 74, '#1e293b');
+
+  // Luminous dark-navy SaaS display canvas
+  c.fillRect(6, 9, 68, 22, '#0f172a');
+  c.fillRect(7, 10, 66, 20, '#172554');
+  // Subtle top glow wash from spotlights
+  c.fillRect(7, 10, 66, 5, '#1e3a8a', 140);
+  c.hline(7, 10, 66, '#3b82f6', 100);
+
+  // Left glowing geometric SaaS diamond emblem
+  c.fillRect(11, 14, 9, 9, '#0ea5e9');
+  c.strokeRect(11, 14, 9, 9, '#7dd3fc');
+  c.fillRect(13, 16, 5, 5, '#e0f2fe');
+  c.set(15, 18, '#0284c7');
+
+  // Crisp corporate headline, subline & glowing CTA pill
+  c.fillRect(24, 13, 24, 3, '#f8fafc');
+  c.fillRect(24, 18, 18, 2, '#93c5fd');
+  c.fillRect(24, 23, 15, 4, '#2563eb');
+  c.hline(25, 24, 13, '#60a5fa');
+
+  // Right luminous analytics card with rising bars + sparkline
+  c.fillRect(52, 12, 18, 16, '#0f172a');
+  c.strokeRect(52, 12, 18, 16, '#38bdf8');
+  const bars = [
+    [54, 4, '#38bdf8'],
+    [58, 7, '#60a5fa'],
+    [62, 10, '#34d399'],
+    [66, 12, '#f472b6'],
+  ];
+  for (const [bx, bh, col] of bars) {
+    c.fillRect(bx, 26 - bh, 2, bh, col);
+  }
+  c.set(55, 20, '#e0f2fe');
+  c.set(59, 17, '#e0f2fe');
+  c.set(63, 14, '#bbf7d0');
+  c.set(67, 13, '#fbcfe8');
+
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Avatar Spritesheets (64x128: 4 cols x 4 rows of 16x32 frames, 6 skins)
 // Row 0 = down, Row 1 = up, Row 2 = left, Row 3 = right
 // Cols: 0 = idle, 1 = walkA, 2 = idle, 3 = walkB
 // ---------------------------------------------------------------------------
@@ -2693,6 +3133,12 @@ function main() {
     saveCanvas(resolve(PROPS_DIR, 'voice_table.png'), buildVoiceTable()),
     saveCanvas(resolve(PROPS_DIR, 'request_board.png'), buildRequestBoard()),
     saveCanvas(resolve(PROPS_DIR, 'events_board.png'), buildEventsBoard()),
+
+    // Phase 4 Corporate Metropolis props
+    saveCanvas(resolve(PROPS_DIR, 'corporate_tower.png'), buildCorporateTower()),
+    saveCanvas(resolve(PROPS_DIR, 'corporate_tower_tall.png'), buildCorporateTowerTall()),
+    saveCanvas(resolve(PROPS_DIR, 'expansion_barrier.png'), buildExpansionBarrier()),
+    saveCanvas(resolve(PROPS_DIR, 'billboard_tower.png'), buildBillboardTower()),
   ];
 
   for (const out of outputs) {

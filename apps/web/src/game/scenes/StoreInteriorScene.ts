@@ -710,6 +710,8 @@ export class StoreInteriorScene extends Phaser.Scene {
       playerX: pos.x,
       playerY: pos.y,
       direction,
+      districtId:
+        (this.storeDetail?.streetId as SaaSTownDebugSnapshot['districtId']) ?? 'vendas-marketing',
       nearbyLabel,
       nearbyAction: nearbyAction?.label ?? null,
       roomId: this.roomId,

@@ -54,7 +54,7 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
   private direction: Direction = 'down';
   private skin: AvatarSkinId;
   private walkTarget: Phaser.Math.Vector2 | null = null;
-  private readonly solidRects: readonly Rect[];
+  private solidRects: readonly Rect[];
   private readonly worldBounds: Rect;
   private readonly keys: MovementKeys | null;
   private readonly targetMarker: Phaser.GameObjects.Graphics;
@@ -122,6 +122,10 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
   public getDirection(): Direction {
     return this.direction;
+  }
+
+  public setSolidRects(rects: readonly Rect[]): void {
+    this.solidRects = rects;
   }
 
   public setSkin(skin: AvatarSkinId): void {

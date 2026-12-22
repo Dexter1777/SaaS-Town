@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -20,9 +23,11 @@ import { createSqlitePlazaRepository, type PlazaRepository } from './db/plazaRep
 import { createSqliteSafetyRepository, type SafetyRepository } from './db/safetyRepository.js';
 import { runSeed } from './db/seed.js';
 import { createSqliteStoreRepository, type StoreRepository } from './db/storeRepository.js';
+import { type BillboardService, createBillboardService } from './realtime/billboardService.js';
 import { attachSocketServer, type RealtimeController } from './realtime/socketServer.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBadgeRoutes } from './routes/badge.js';
 import { registerFounderRoutes } from './routes/founder.js';
 import { registerInteractionsRoutes } from './routes/interactions.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
@@ -37,6 +42,20 @@ import { DEFAULT_UPLOADS_DIR } from './services/logoService.js';
 const DEFAULT_WEB_URL = 'http://localhost:5173';
 const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
 
+const STATIC_MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
 export interface BuildAppOptions {
   storeRepo?: StoreRepository;
   safetyRepo?: SafetyRepository;
@@ -50,6 +69,7 @@ export interface BuildAppOptions {
   logger?: boolean;
   seedOnStart?: boolean;
   enableRealtime?: boolean;
+  enableBillboardTimer?: boolean;
   spaIndexHtmlPath?: string | null;
 }
 
@@ -61,6 +81,7 @@ export interface BuiltAppContext {
   interactionRepo: InteractionRepository;
   plazaRepo: PlazaRepository;
   emailService: EmailService;
+  billboardService: BillboardService;
   realtime: RealtimeController | null;
 }
 
@@ -74,6 +95,12 @@ function buildAllowedOrigins(webUrl: string): Set<string> {
     normalizeOrigin(DEFAULT_WEB_URL),
     normalizeOrigin(DEFAULT_LOOPBACK_WEB_URL),
   ]);
+}
+
+function resolveDefaultWebDistDir(): string | null {
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const candidate = resolve(currentDir, '../../web/dist');
+  return existsSync(resolve(candidate, 'index.html')) ? candidate : null;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -149,6 +176,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     await bootstrapAdminFromEnv(authRepo);
   }
 
+  const initialUnlockedBlocks = await storeRepo.listUnlockedBlocks();
+
   const realtime =
     options.enableRealtime === false
       ? null
@@ -157,9 +186,21 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
           storeRepo,
           safetyRepo,
           authRepo,
+          initialUnlockedBlocks,
         });
 
+  const billboardService = createBillboardService({
+    storeRepo,
+    onRotated: realtime ? (payload) => realtime.emitBillboardsRotated(payload) : undefined,
+  });
+
+  await billboardService.rotate();
+  if (options.enableBillboardTimer !== false) {
+    billboardService.start();
+  }
+
   app.addHook('onClose', async () => {
+    billboardService.stop();
     if (realtime) {
       await realtime.close();
     }
@@ -195,13 +236,17 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     webUrl,
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
   });
-  registerStoresRoutes(app, storeRepo);
+  registerStoresRoutes(app, storeRepo, {
+    getBillboards: () => billboardService.getActiveSlots(),
+    getDistrictOnlineCounts: realtime ? () => realtime.getDistrictOnlineCounts() : undefined,
+  });
   registerFounderRoutes(app, {
     authRepo,
     storeRepo,
     uploadsDir,
     onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
+    onBlockUnlocked: realtime ? (payload) => realtime.emitBlockUnlocked(payload) : undefined,
   });
   registerInteractionsRoutes(app, {
     authRepo,
@@ -218,12 +263,20 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     onStoreCreated: realtime ? (store) => realtime.emitStoreCreated(store) : undefined,
     onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
+    onBlockUnlocked: realtime ? (payload) => realtime.emitBlockUnlocked(payload) : undefined,
+    onStoresChanged: () => {
+      void billboardService.rotate();
+    },
   });
   registerPlazaRoutes(app, {
     authRepo,
     plazaRepo,
   });
   registerVoiceRoutes(app);
+  registerBadgeRoutes(app, {
+    storeRepo,
+    getOfficePresence: (slug) => realtime?.getOfficePresence(slug),
+  });
   registerSafetyRoutes(app, {
     safetyRepo,
     onBlockUpdated: realtime
@@ -236,6 +289,41 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     spaIndexHtmlPath: options.spaIndexHtmlPath,
   });
 
+  // Em producao, serve assets estaticos e fallback SPA de apps/web/dist sem interferir em rotas da API
+  const webDistDir = process.env.NODE_ENV === 'production' ? resolveDefaultWebDistDir() : null;
+  if (webDistDir) {
+    const indexHtmlPath = resolve(webDistDir, 'index.html');
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return reply.code(404).send({ error: 'Rota nao encontrada.' });
+      }
+      const pathname = request.url.split('?')[0] ?? '/';
+      if (
+        pathname.startsWith('/api/') ||
+        pathname.startsWith('/uploads/') ||
+        pathname.startsWith('/embed/') ||
+        pathname.startsWith('/socket.io/')
+      ) {
+        return reply.code(404).send({ error: 'Rota nao encontrada.' });
+      }
+
+      const safeRelative = pathname.replace(/^\/+/, '');
+      const candidate = resolve(webDistDir, safeRelative);
+      if (
+        safeRelative.length > 0 &&
+        candidate.startsWith(`${webDistDir}${sep}`) &&
+        existsSync(candidate) &&
+        statSync(candidate).isFile()
+      ) {
+        const mime =
+          STATIC_MIME_TYPES[extname(candidate).toLowerCase()] ?? 'application/octet-stream';
+        return reply.type(mime).send(readFileSync(candidate));
+      }
+
+      return reply.type('text/html; charset=utf-8').send(readFileSync(indexHtmlPath));
+    });
+  }
+
   return {
     app,
     storeRepo,
@@ -244,6 +332,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     interactionRepo,
     plazaRepo,
     emailService,
+    billboardService,
     realtime,
   };
 }

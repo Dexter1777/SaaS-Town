@@ -19,10 +19,12 @@ export interface NearbyAction {
     | 'plaza_voice'
     | 'plaza_requests'
     | 'plaza_events'
+    | 'outdoor'
     | InteriorHotspotKind;
   storeSlug?: string;
   lotIndex?: number;
   voiceRoomId?: string;
+  slotId?: string;
 }
 
 export interface TelemetryUpdate {

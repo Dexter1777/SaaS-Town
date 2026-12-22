@@ -154,8 +154,8 @@ describe('getRoomCollisionContext', () => {
   });
 });
 
-describe('DEMO_STORE_SEEDS Phase 1 enrichments', () => {
-  it('provides 3 highlights, safe URLs, and interior flag only for FlowCRM', () => {
+describe('DEMO_STORE_SEEDS Phase 4 enrichments', () => {
+  it('provides 3 highlights, safe URLs, and interior flag for all 4 demo stores', () => {
     for (const seed of DEMO_STORE_SEEDS) {
       expect(seed.highlights).toHaveLength(3);
       for (const item of seed.highlights) {
@@ -165,7 +165,7 @@ describe('DEMO_STORE_SEEDS Phase 1 enrichments', () => {
       if (seed.demoUrl !== null) {
         expect(isSafeHttpUrl(seed.demoUrl)).toBe(true);
       }
-      expect(seed.hasInterior).toBe(seed.slug === 'flowcrm');
+      expect(seed.hasInterior).toBe(true);
       expect(seed.isDemo).toBe(true);
       expect('couponCode' in seed).toBe(false);
       expect('coupon_code' in seed).toBe(false);
