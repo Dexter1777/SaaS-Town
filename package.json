@@ -1,0 +1,26 @@
+{
+  "name": "saas-town",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @saas-town/shared && concurrently -n server,web -c blue,green \"npm run dev -w @saas-town/server\" \"npm run dev -w @saas-town/web\"",
+    "build": "npm run build -w @saas-town/shared && npm run build -w @saas-town/server && npm run build -w @saas-town/web",
+    "typecheck": "npm run build -w @saas-town/shared && npm run typecheck -w @saas-town/shared && npm run typecheck -w @saas-town/server && npm run typecheck -w @saas-town/web",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "npm run build -w @saas-town/shared && npm run test -w @saas-town/shared && npm run test -w @saas-town/server && npm run test -w @saas-town/web"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22.11.0"
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.db
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+data/
+coverage/
+.superpowers/
+.DS_Store
+*.log

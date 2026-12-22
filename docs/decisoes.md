@@ -1,0 +1,74 @@
+# Decisões de Arquitetura — SaaS Town
+
+Este documento registra as decisões técnicas, fontes de verdade, validação do Phaser 4 e pendências de arte conforme o `prompt-inicial-saas-town.md` e `docs/design-v2.pdf`.
+
+## Fontes de Verdade
+
+- `docs/design-v2.pdf` — copiado de `/Users/joaopedrosoares/Downloads/SaaS-Town-Documento-de-Design-v2.pdf` para o repositório.
+- `docs/conceitos/saas_town_exterior_street.jpg` — referência visual do exterior em pixel art urbano 3/4 (não define mapa final nem lista de lojas).
+- `docs/conceitos/flowcrm_saas_store_interior.jpg` — referência visual do interior de loja SaaS.
+
+> **Nota:** `docs/superpowers/specs/` mantém arquivos anteriores (v1) apenas como histórico; a especificação vigente para implementação é `docs/design-v2.pdf`.
+
+## Justificativas de Stack (1 linha cada)
+
+- **HTTP framework — Fastify 5 (`5.x`):** maior throughput JSON, validação por schema nativa e async/await estrito, integrando bem com Socket.IO no Node 22.
+- **SQLite + ORM (Postgres-ready) — Drizzle ORM + `better-sqlite3` (`^11.8.1`):** SQL-first leve e tipado, migrável para Postgres via adaptador/repositório; fixado em `^11.8.1` para evitar crash conhecido da série `13.x` no Node `22.11.0`.
+- **Estado React — Zustand (`5.x`):** boilerplate mínimo e ponte direta de eventos Phaser/Socket.IO para o HUD fora do ciclo de render do React.
+- **Testes e lint — Vitest + Playwright + Biome:** Vitest integra nativamente ao Vite/TS, Playwright cobre E2E real (canvas/mobile/voz nas fases seguintes) e Biome unifica lint e formatação sem conflitos ESLint/Prettier.
+- **Processamento de imagem (Fase 2) — `sharp`:** compatível com Node 22 via Node-API, permite validar PNG/WEBP por magic bytes (recusando SVG), remover metadados e limitar `limitInputPixels`.
+
+## Decisões de Ambiente / Node `22.11.0`
+
+- **`better-sqlite3@11.10.0` (fixado em `^11.8.1`):** validado no Node `22.11.0` para evitar o SIGSEGV conhecido da série `13.x` em Node `<= 22.12`.
+- **`--experimental-require-module` condicional no `apps/server/vitest.config.ts`:** `light-my-request@6.8.4` (carregado de forma preguiçosa pelo Fastify apenas em `app.inject()`) faz `require()` do pacote ESM `cookie@2.0.2`, o que dispara `ERR_REQUIRE_ESM` no Node `22.11.0` (recurso só liberado sem flag no Node `22.12+`). Por isso, `vitest.config.ts` ativa `--experimental-require-module` via `poolOptions.forks.execArgv` apenas quando `major === 22 && minor < 12`, mantendo os testes `in-memory` funcionando sem alterar dependências na raiz. Em runtime (`npm run dev` / produção), o Fastify não carrega `light-my-request`.
+
+## Decisão de Layout — Fase 0 (Rua 1: `Vendas & Marketing`)
+
+- A Fase 0 já nasce na grade e nas dimensões definitivas do **Quarteirão 0 da Rua 1 (`vendas-marketing`, "Vendas & Marketing")**: `48 × 30` tiles de `16×16` px (`768 × 480 px`).
+- São **6 lotes** (`lot_index` `0..5`) ao longo da calçada norte comercial:
+  - Lote `0`: `FlowCRM` (loja demonstração)
+  - Lote `1`: Lote Livre `+`
+  - Lote `2`: `MailSpark` (loja demonstração)
+  - Passagem/faixa de pedestres central (`x = 23..24`)
+  - Lotes `3`, `4`, `5`: Lotes Livres `+`
+- Os dados de layout, spawn e caixas de colisão vivem em `packages/shared/src/mapLayout.ts` como fonte única de verdade (reutilizável pelo servidor autoritativo na Fase 1+).
+- Os 4 seeds de demonstração (`FlowCRM`, `MailSpark`, `MetricPulse`, `SyncAI`) estão marcados com `isDemo: true`, sem captura de leads e sem exposição de `coupon_code` em DTOs públicos.
+
+## Validação do Phaser 4 (`4.3.0`)
+
+Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/phaser/skills/` e validando com `typecheck`, `test` e `build` em `@saas-town/web`):
+
+- [x] `npm install` instala `phaser` `4.3.0` (`Phaser.VERSION === '4.3.0'`) sem `@types/phaser` (tipos nativos via `import Phaser from 'phaser'`).
+- [x] `roundPixels` vem `false` por padrão no v4 (habilitado com `pixelArt: true` + `roundPixels: true`). Além disso, `cam.startFollow(target, true, ...)` **precisa** receber `roundPixels = true` como 2º argumento, senão reseta `cam.roundPixels` para `false`. O lerp de follow já é independente de framerate na `4.3.0`, e o zoom inteiro aplica floor na origem da câmera para evitar flicker em viewports ímpares.
+- [x] `Phaser.Scale.NONE` é obrigatório para escala inteira nítida (`FIT`/`RESIZE` ignoram `scale.zoom`). Redimensionamentos usam `game.scale.resize(w, h)` e a Scene escuta `Phaser.Scale.Events.RESIZE` (removido em `Phaser.Scenes.Events.SHUTDOWN`, sem chamar `this.cameras.resize()`).
+- [x] `setTintFill` foi removido no v4: o tinting usa `setTint(color).setTintMode(Phaser.TintModes.MULTIPLY)` atrás de guarda `this.renderer.type === Phaser.WEBGL` (pois `Phaser.AUTO` pode cair para Canvas se WebGL falhar).
+- [x] Conversão ponteiro→mundo usa `this.cameras.main.getWorldPoint(pointer.x, pointer.y)` e `Phaser.Math.Vector2` (`Phaser.Geom.Point` foi removido no v4). Tiles e sprites aplicam `setVertexRoundMode('fullAuto')` para evitar fissuras/emendas durante movimento de câmera.
+- [x] TypeScript `strict: true` + `noUncheckedIndexedAccess: true` compila sem supressões inseguras.
+- [x] Validação visual ao vivo no navegador (Phaser 4.3.0 em `http://localhost:5173`): 60 FPS estáveis, Zoom 2x inteiro com pixel art nítida sem borrão ou fissuras, movimentação 4 direções (WASD + setas + clique/toque), colisões e Y-sorting atrás/na frente de props e sob toldo/telhado confirmados. *Observação de ambiente:* o proxy `/api/health` do Vite só retornou `EPERM` sob o sandbox restrito, enquanto o contrato real de `GET /api/health` + seed idempotente (4 lojas demo, sem `coupon_code`) foi validado nos testes do Fastify.
+
+## Estratégia de Arte e Pendências de Arte (Regra 8)
+
+Para destravar a Fase 0 sem custo e sem risco de licença ou redistribuição em repositório público, adotou-se arte **autoral 16×16** programática/modular (`apps/web/scripts/generate-assets.mjs`, PNGs em `apps/web/public/assets/`) atrás de `apps/web/src/game/assets/assetManifest.ts`, permitindo troca futura por pack comercial licenciado ou arte manual polida em Aseprite/LibreSprite sem alterar a lógica do jogo.
+
+Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **15 IDs lógicos** de `AssetLogicalId` iniciam como `provisório`:
+
+| ID lógico | Dimensão base | Status | Origem na Fase 0 | Pendência para versão final |
+|---|---|---|---|---|
+| `brick_wall` | 112×112 (`image`) | `provisório` | Prop autoral `props/brick_wall.png` | Refinamento manual de textura/variações de tijolo ou pack comercial licenciado |
+| `awning` | 96×16 (`image`) | `provisório` | Prop autoral `props/awning.png` (tintável) | Variantes de cor e sombra mais rica para fachadas comerciais |
+| `glass_door` | 32×32 (`image`) | `provisório` | Prop autoral `props/glass_door.png` | Reflexos/quadros de abertura animada na entrada da loja (Fase 1) |
+| `streetlamp` | 16×48 (`image`) | `provisório` | Prop autoral `props/streetlamp.png` | Detalhe de luminária e halo suave opcional (sem quebrar estética pixel) |
+| `billboard_street` | 48×48 (`image`) | `provisório` | Prop autoral `props/billboard_street.png` | Moldura final e suporte dinâmico a criativos de rodízio (Fase 4) |
+| `billboard_roof` | 64×32 (`image`) | `provisório` | Prop autoral `props/billboard_roof.png` (`overhead`) | Estrutura metálica refinada e encaixe por loja/outdoor |
+| `car_red` | 64×32 (`image`) | `provisório` | Prop autoral `props/car_red.png` | Polimento de sombreamento 3/4 e cores adicionais para variedade |
+| `bus_stop` | 64×48 (`image`) | `provisório` | Prop autoral `props/bus_stop.png` | Abrigo de vidro/placa detalhados coerentes com o conceito exterior |
+| `avatar_base` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Spritesheet autoral `sprites/avatar_base.png` (4 direções) | Acabamento de cabelo/roupas modulares e frames extras de caminhada |
+| `sidewalk` | 16×16 (`tile`, idx 2) | `provisório` | `tileset-urban-16.png` (`margin: 1, spacing: 2`) | Variações sutis de ladrilho/desgaste urbano |
+| `asphalt` | 16×16 (`tile`, idx 5) | `provisório` | `tileset-urban-16.png` (`margin: 1, spacing: 2`) | Textura de asfalto com granulação e faixas desgastadas |
+| `crosswalk` | 16×16 (`tile`, idx 7) | `provisório` | `tileset-urban-16.png` (`margin: 1, spacing: 2`) | Variação de desgaste/borda da faixa de pedestres |
+| `tree` | 32×48 (`image`) | `provisório` | Prop autoral `props/tree.png` | Variações de copa/espécie e leve balanço opcional |
+| `cafe_table` | 32×32 (`image`) | `provisório` | Prop autoral `props/cafe_table.png` | Variantes com guarda-sol e assentos adicionais |
+| `free_lot_sign` | 48×32 (`image`) | `provisório` | Prop autoral `props/free_lot_sign.png` | Placa final de disponibilidade/reserva para lotes livres |
+
+> **Nota de versionamento:** os arquivos de referência `docs/design-v2.pdf`, `docs/conceitos/saas_town_exterior_street.jpg` e `docs/conceitos/flowcrm_saas_store_interior.jpg` estão versionados em `docs/` no commit inicial da Fase 0.
