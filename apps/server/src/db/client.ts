@@ -4,6 +4,8 @@ import Database from 'better-sqlite3';
 import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema.js';
 import {
+  CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL,
+  CREATE_PHASE2_TABLES_SQL,
   CREATE_REPORTS_TABLE_SQL,
   CREATE_SAAS_STORES_TABLE_SQL,
   CREATE_USER_BLOCKS_TABLE_SQL,
@@ -25,7 +27,7 @@ interface TableColumnInfo {
 }
 
 /**
- * Migracao aditiva segura para bancos SQLite locais criados na Fase 0.
+ * Migracao aditiva segura para bancos SQLite locais criados nas Fases 0 ou 1.
  * Adiciona colunas novas de `saas_stores` apenas se ainda nao existirem.
  */
 function ensureSaasStoresColumns(sqlite: Database.Database): void {
@@ -40,6 +42,31 @@ function ensureSaasStoresColumns(sqlite: Database.Database): void {
   }
   if (!existing.has('has_interior')) {
     sqlite.exec('ALTER TABLE saas_stores ADD COLUMN has_interior INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!existing.has('owner_id')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN owner_id TEXT;');
+  }
+  if (!existing.has('logo_url')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN logo_url TEXT;');
+  }
+  if (!existing.has('outdoor_tagline')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN outdoor_tagline TEXT;');
+  }
+  if (!existing.has('profile_tags_json')) {
+    sqlite.exec("ALTER TABLE saas_stores ADD COLUMN profile_tags_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!existing.has('coupon_code')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN coupon_code TEXT;');
+  }
+  if (!existing.has('pending_changes_json')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN pending_changes_json TEXT;');
+  }
+  if (!existing.has('approved_at')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN approved_at TEXT;');
+  }
+  if (!existing.has('updated_at')) {
+    sqlite.exec("ALTER TABLE saas_stores ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+    sqlite.exec('UPDATE saas_stores SET updated_at = COALESCE(created_at, CURRENT_TIMESTAMP);');
   }
 }
 
@@ -62,6 +89,8 @@ export function createDatabase(
 
   sqlite.exec(CREATE_SAAS_STORES_TABLE_SQL);
   ensureSaasStoresColumns(sqlite);
+  sqlite.exec(CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL);
+  sqlite.exec(CREATE_PHASE2_TABLES_SQL);
   sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);
 

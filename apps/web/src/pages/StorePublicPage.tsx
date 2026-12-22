@@ -1,8 +1,19 @@
-import { isSafeHttpUrl, type PublicStoreDetail } from '@saas-town/shared';
+import {
+  isSafeHttpUrl,
+  isStoreRecentlyApproved,
+  type PublicStoreDetail,
+  type PublicStoreQuestion,
+} from '@saas-town/shared';
 import { useEffect, useState } from 'react';
-import { buildDemoFallbackStores, fetchPublicStoreBySlug } from '../network/apiClient.js';
+import {
+  buildDemoFallbackStores,
+  fetchPublicStoreBySlug,
+  fetchStoreQuestions,
+  recordStoreAnalytics,
+} from '../network/apiClient.js';
 import { navigate } from '../router.js';
 import { useChatStore } from '../store/useChatStore.js';
+import { useSessionStore } from '../store/useSessionStore.js';
 
 export interface StorePublicPageProps {
   slug: string;
@@ -11,9 +22,11 @@ export interface StorePublicPageProps {
 
 export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
   const [store, setStore] = useState<PublicStoreDetail | null>(() => initialStore ?? null);
+  const [questions, setQuestions] = useState<PublicStoreQuestion[]>([]);
   const [loading, setLoading] = useState(initialStore === undefined);
   const [notFound, setNotFound] = useState(initialStore === null);
 
+  const actorKey = useSessionStore((state) => state.actorKey);
   const openStoreReportMenu = useChatStore((state) => state.openStoreReportMenu);
 
   useEffect(() => {
@@ -51,8 +64,25 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
     };
   }, [slug, initialStore]);
 
+  useEffect(() => {
+    if (!store?.id || store.isDemo) {
+      setQuestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetchStoreQuestions(store.id, controller.signal)
+      .then((list) => setQuestions(list))
+      .catch(() => setQuestions([]));
+    return () => {
+      controller.abort();
+    };
+  }, [store?.id, store?.isDemo]);
+
   const websiteHref = store && isSafeHttpUrl(store.websiteUrl) ? store.websiteUrl : null;
   const demoHref = store?.demoUrl && isSafeHttpUrl(store.demoUrl) ? store.demoUrl : null;
+  const isNew = Boolean(
+    store && !store.isDemo && (store.isNew || isStoreRecentlyApproved(store.approvedAt ?? null)),
+  );
 
   return (
     <div className="min-h-screen w-full overflow-y-auto bg-[#1e2430] text-slate-100">
@@ -111,11 +141,26 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                     Loja demonstração
                   </span>
                 ) : null}
+                {isNew ? (
+                  <span className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                    Recém-inaugurado
+                  </span>
+                ) : null}
               </div>
 
-              <h1 className="mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                {store.name}
-              </h1>
+              <div className="mt-4 flex items-center gap-4">
+                {store.logoUrl ? (
+                  <img
+                    src={store.logoUrl}
+                    alt={`Logo ${store.name}`}
+                    className="h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1"
+                  />
+                ) : null}
+                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  {store.name}
+                </h1>
+              </div>
+
               <p className="mt-2 text-base font-medium text-slate-200">{store.tagline}</p>
               <p className="mt-3 text-sm leading-relaxed text-slate-400">{store.description}</p>
 
@@ -133,6 +178,11 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                     href={websiteHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      if (store.id) {
+                        void recordStoreAnalytics(store.id, 'website_click', actorKey);
+                      }
+                    }}
                     className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-slate-100 hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
                     Site oficial ↗
@@ -144,6 +194,11 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                     href={demoHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      if (store.id) {
+                        void recordStoreAnalytics(store.id, 'demo_click', actorKey);
+                      }
+                    }}
                     className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-slate-100 hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
                     Ver demo ↗
@@ -178,12 +233,34 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                   </h2>
                   <p className="mt-1.5 text-sm text-slate-200">{store.couponDescription}</p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Códigos reais de cupom não ficam expostos em páginas públicas.
+                    Códigos reais de cupom não ficam expostos em páginas públicas — resgate dentro
+                    da loja na cidade com sua conta logada.
                   </p>
                 </section>
               ) : null}
 
-              <div className="mt-8 flex items-center justify-between border-t border-slate-800 pt-4">
+              {!store.isDemo && questions.length > 0 ? (
+                <section aria-labelledby="qa-heading" className="mt-6">
+                  <h2 id="qa-heading" className="text-xs font-bold text-slate-300 uppercase">
+                    Perguntas públicas respondidas
+                  </h2>
+                  <ul className="mt-2.5 space-y-2">
+                    {questions.map((q) => (
+                      <li
+                        key={q.id}
+                        className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs"
+                      >
+                        <p className="font-semibold text-slate-200">
+                          {q.authorName}: <span className="font-normal">{q.message}</span>
+                        </p>
+                        <p className="mt-1 text-sky-300">↳ {q.answer}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4">
                 <span className="text-xs text-slate-500">
                   {store.isDemo
                     ? 'Loja de demonstração — sem captação de leads reais.'
@@ -200,6 +277,30 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
             </div>
           </article>
         )}
+
+        <footer className="mt-8 flex items-center justify-center gap-4 text-xs text-slate-400">
+          <a
+            href="/privacidade"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/privacidade');
+            }}
+            className="underline hover:text-slate-200"
+          >
+            Política de Privacidade
+          </a>
+          <span>·</span>
+          <a
+            href="/termos"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/termos');
+            }}
+            className="underline hover:text-slate-200"
+          >
+            Termos de Uso
+          </a>
+        </footer>
       </main>
     </div>
   );

@@ -1,19 +1,35 @@
+import { randomBytes } from 'node:crypto';
+import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
 import {
   type HealthResponse,
+  LOGO_MAX_BYTES,
   STREET_1_ID,
   STREET_1_LOT_COUNT,
   STREET_1_NAME,
 } from '@saas-town/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { type AuthRepository, createSqliteAuthRepository } from './db/authRepository.js';
 import { createDatabase } from './db/client.js';
+import {
+  createSqliteInteractionRepository,
+  type InteractionRepository,
+} from './db/interactionRepository.js';
 import { createSqliteSafetyRepository, type SafetyRepository } from './db/safetyRepository.js';
 import { runSeed } from './db/seed.js';
 import { createSqliteStoreRepository, type StoreRepository } from './db/storeRepository.js';
 import { attachSocketServer, type RealtimeController } from './realtime/socketServer.js';
+import { registerAdminRoutes } from './routes/admin.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerFounderRoutes } from './routes/founder.js';
+import { registerInteractionsRoutes } from './routes/interactions.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
 import { registerSafetyRoutes } from './routes/safety.js';
 import { registerStoresRoutes } from './routes/stores.js';
+import { bootstrapAdminFromEnv } from './services/authService.js';
+import { createEmailService, type EmailService } from './services/emailService.js';
+import { DEFAULT_UPLOADS_DIR } from './services/logoService.js';
 
 const DEFAULT_WEB_URL = 'http://localhost:5173';
 const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
@@ -21,7 +37,11 @@ const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
 export interface BuildAppOptions {
   storeRepo?: StoreRepository;
   safetyRepo?: SafetyRepository;
+  authRepo?: AuthRepository;
+  interactionRepo?: InteractionRepository;
+  emailService?: EmailService;
   databasePath?: string;
+  uploadsDir?: string;
   webUrl?: string;
   logger?: boolean;
   seedOnStart?: boolean;
@@ -33,6 +53,9 @@ export interface BuiltAppContext {
   app: FastifyInstance;
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
+  authRepo: AuthRepository;
+  interactionRepo: InteractionRepository;
+  emailService: EmailService;
   realtime: RealtimeController | null;
 }
 
@@ -59,6 +82,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   });
 
   const webUrl = options.webUrl ?? process.env.WEB_URL ?? DEFAULT_WEB_URL;
+  const uploadsDir = options.uploadsDir ?? process.env.UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR;
   const allowedOrigins = buildAllowedOrigins(webUrl);
 
   await app.register(cors, {
@@ -69,25 +93,46 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
       }
       callback(new Error('Origin not allowed by CORS'), false);
     },
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
+
+  await app.register(cookie, {
+    secret: process.env.COOKIE_SECRET?.trim() || randomBytes(32).toString('hex'),
+  });
+
+  await app.register(multipart, {
+    limits: {
+      files: 1,
+      fileSize: LOGO_MAX_BYTES * 4,
+    },
   });
 
   let storeRepo: StoreRepository;
   let safetyRepo: SafetyRepository;
+  let authRepo: AuthRepository;
+  let interactionRepo: InteractionRepository;
   let closeDb: (() => void) | null = null;
 
-  if (options.storeRepo && options.safetyRepo) {
+  if (options.storeRepo && options.safetyRepo && options.authRepo && options.interactionRepo) {
     storeRepo = options.storeRepo;
     safetyRepo = options.safetyRepo;
+    authRepo = options.authRepo;
+    interactionRepo = options.interactionRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
     safetyRepo = options.safetyRepo ?? createSqliteSafetyRepository(dbClient.db);
+    authRepo = options.authRepo ?? createSqliteAuthRepository(dbClient.db);
+    interactionRepo = options.interactionRepo ?? createSqliteInteractionRepository(dbClient.db);
     closeDb = dbClient.close;
   }
 
+  const emailService = options.emailService ?? createEmailService();
+
   if (options.seedOnStart !== false) {
     await runSeed(storeRepo);
+    await bootstrapAdminFromEnv(authRepo);
   }
 
   const realtime =
@@ -128,7 +173,36 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     };
   });
 
+  registerAuthRoutes(app, {
+    authRepo,
+    storeRepo,
+    emailService,
+    webUrl,
+    onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
+  });
   registerStoresRoutes(app, storeRepo);
+  registerFounderRoutes(app, {
+    authRepo,
+    storeRepo,
+    uploadsDir,
+    onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
+    onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
+  });
+  registerInteractionsRoutes(app, {
+    authRepo,
+    storeRepo,
+    interactionRepo,
+    emailService,
+  });
+  registerAdminRoutes(app, {
+    authRepo,
+    storeRepo,
+    safetyRepo,
+    interactionRepo,
+    onStoreCreated: realtime ? (store) => realtime.emitStoreCreated(store) : undefined,
+    onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
+    onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
+  });
   registerSafetyRoutes(app, {
     safetyRepo,
     onBlockUpdated: realtime
@@ -145,6 +219,9 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     app,
     storeRepo,
     safetyRepo,
+    authRepo,
+    interactionRepo,
+    emailService,
     realtime,
   };
 }

@@ -1,14 +1,23 @@
 import {
+  type AuthUser,
   AVATAR_SKIN_IDS,
   type AvatarSkinId,
   INTENT_TAG_MAX_LENGTH,
+  type PublicStoreDetail,
   type RoomId,
+  STREET_1_ID,
   STREET_ROOM_ID,
   sanitizeDisplayName,
 } from '@saas-town/shared';
 import { create } from 'zustand';
+import { buildDemoFallbackStores, type TownStateResponse } from '../network/apiClient.js';
 
 const STORAGE_KEY = 'saas_town_session_v1';
+
+export type ActiveModalKind =
+  null | 'auth' | 'account' | 'create_store' | 'founder_dashboard' | 'admin';
+
+export type AuthModalMode = 'login' | 'register' | 'forgot' | 'verify_email' | 'reset_password';
 
 interface PersistedSession {
   actorKey: string;
@@ -99,6 +108,19 @@ interface SessionState extends PersistedSession {
   totalOnline: number;
   socketConnected: boolean;
   isProfileModalOpen: boolean;
+
+  // Phase 2: Auth, Town State & Modals
+  authUser: AuthUser | null;
+  authLoading: boolean;
+  founderStoresCount: number;
+  townStores: PublicStoreDetail[];
+  reservedLotIndices: number[];
+  activeStoreSlug: string | null;
+  activeModal: ActiveModalKind;
+  authModalMode: AuthModalMode;
+  authModalToken: string | null;
+  preselectedLotIndex: number | null;
+
   updateProfile: (partial: {
     displayName?: string;
     skin?: AvatarSkinId;
@@ -115,9 +137,24 @@ interface SessionState extends PersistedSession {
   setActiveRoomId: (roomId: RoomId) => void;
   setTotalOnline: (count: number) => void;
   setSocketConnected: (connected: boolean) => void;
+
+  setAuthUser: (user: AuthUser | null) => void;
+  setAuthLoading: (loading: boolean) => void;
+  setFounderStoresCount: (count: number) => void;
+  setActiveStoreSlug: (slug: string | null) => void;
+  applyTownState: (state: TownStateResponse) => void;
+  upsertTownStore: (store: PublicStoreDetail) => void;
+  removeTownStore: (slug: string, lotIndex?: number | null) => void;
+  markLotReserved: (lotIndex: number) => void;
+  openModal: (
+    modal: ActiveModalKind,
+    opts?: { authMode?: AuthModalMode; token?: string | null; lotIndex?: number | null },
+  ) => void;
+  closeModal: () => void;
 }
 
 const initial = loadPersistedSession();
+const fallbackStreet1Stores = buildDemoFallbackStores().filter((s) => s.streetId === STREET_1_ID);
 
 export const useSessionStore = create<SessionState>((set, get) => ({
   ...initial,
@@ -127,6 +164,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   totalOnline: 1,
   socketConnected: false,
   isProfileModalOpen: !initial.hasCompletedOnboarding,
+
+  authUser: null,
+  authLoading: true,
+  founderStoresCount: 0,
+  townStores: fallbackStreet1Stores,
+  reservedLotIndices: [],
+  activeStoreSlug: null,
+  activeModal: null,
+  authModalMode: 'login',
+  authModalToken: null,
+  preselectedLotIndex: null,
 
   updateProfile: (partial) => {
     const curr = get();
@@ -193,4 +241,105 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setActiveRoomId: (roomId) => set({ activeRoomId: roomId }),
   setTotalOnline: (count) => set({ totalOnline: Math.max(1, count) }),
   setSocketConnected: (connected) => set({ socketConnected: connected }),
+
+  setAuthUser: (user) => {
+    const curr = get();
+    if (!user) {
+      set({ authUser: null, authLoading: false, founderStoresCount: 0 });
+      return;
+    }
+
+    const nextPersisted: PersistedSession = {
+      actorKey: curr.actorKey,
+      displayName: sanitizeDisplayName(user.displayName),
+      skin: isValidSkin(user.skin) ? user.skin : curr.skin,
+      intentTag: sanitizeIntentTag(user.intentTag),
+      hasCompletedOnboarding: true,
+      mutedKeys: curr.mutedKeys,
+    };
+    persistSession(nextPersisted);
+    set({
+      ...nextPersisted,
+      authUser: user,
+      authLoading: false,
+      isProfileModalOpen: false,
+    });
+  },
+
+  setAuthLoading: (loading) => set({ authLoading: loading }),
+  setFounderStoresCount: (count) => set({ founderStoresCount: Math.max(0, count) }),
+  setActiveStoreSlug: (slug) => set({ activeStoreSlug: slug }),
+
+  applyTownState: (state) => {
+    const stores: PublicStoreDetail[] = [];
+    const reserved: number[] = [];
+
+    for (const lot of state.lots) {
+      if (lot.store && (lot.status === 'demo' || lot.status === 'approved')) {
+        stores.push(lot.store);
+      } else if (lot.status === 'pending') {
+        reserved.push(lot.lotIndex);
+      }
+    }
+
+    set({
+      townStores: stores,
+      reservedLotIndices: reserved,
+    });
+  },
+
+  upsertTownStore: (store) => {
+    const curr = get();
+    const filtered = curr.townStores.filter(
+      (existing) =>
+        existing.slug !== store.slug &&
+        !(
+          existing.streetId === store.streetId &&
+          store.lotIndex !== null &&
+          existing.lotIndex === store.lotIndex
+        ),
+    );
+    const nextReserved =
+      store.lotIndex !== null
+        ? curr.reservedLotIndices.filter((idx) => idx !== store.lotIndex)
+        : curr.reservedLotIndices;
+
+    set({
+      townStores: [...filtered, store],
+      reservedLotIndices: nextReserved,
+    });
+  },
+
+  removeTownStore: (slug, lotIndex) => {
+    const curr = get();
+    set({
+      townStores: curr.townStores.filter((existing) => existing.slug !== slug),
+      reservedLotIndices:
+        typeof lotIndex === 'number'
+          ? curr.reservedLotIndices.filter((idx) => idx !== lotIndex)
+          : curr.reservedLotIndices,
+    });
+  },
+
+  markLotReserved: (lotIndex) => {
+    const curr = get();
+    if (!curr.reservedLotIndices.includes(lotIndex)) {
+      set({ reservedLotIndices: [...curr.reservedLotIndices, lotIndex] });
+    }
+  },
+
+  openModal: (modal, opts) =>
+    set((state) => ({
+      activeModal: modal,
+      authModalMode: opts?.authMode ?? (modal === 'auth' ? 'login' : state.authModalMode),
+      authModalToken: opts?.token !== undefined ? opts.token : null,
+      preselectedLotIndex: opts?.lotIndex !== undefined ? opts.lotIndex : null,
+    })),
+
+  closeModal: () =>
+    set({
+      activeModal: null,
+      authModalToken: null,
+      preselectedLotIndex: null,
+    }),
 }));

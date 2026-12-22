@@ -1,0 +1,272 @@
+import { CONSENT_POLICY_VERSION } from '@saas-town/shared';
+import { useState } from 'react';
+import {
+  ApiError,
+  deleteMyAccount,
+  exportMyData,
+  fetchTownState,
+  logoutAccount,
+} from '../network/apiClient.js';
+import { navigate } from '../router.js';
+import { useSessionStore } from '../store/useSessionStore.js';
+
+export function AccountPrivacyModal() {
+  const activeModal = useSessionStore((state) => state.activeModal);
+  const authUser = useSessionStore((state) => state.authUser);
+  const setAuthUser = useSessionStore((state) => state.setAuthUser);
+  const applyTownState = useSessionStore((state) => state.applyTownState);
+  const openModal = useSessionStore((state) => state.openModal);
+  const closeModal = useSessionStore((state) => state.closeModal);
+
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmWord, setConfirmWord] = useState('');
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (activeModal !== 'account' || !authUser) {
+    return null;
+  }
+
+  const handleExport = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const payload = await exportMyData();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `saas-town-dados-${authUser.id.slice(0, 8)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setFeedback('Exportação JSON gerada e baixada com sucesso.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível exportar seus dados.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setBusy(true);
+    try {
+      await logoutAccount();
+      setAuthUser(null);
+      closeModal();
+    } catch {
+      setAuthUser(null);
+      closeModal();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (confirmWord.trim().toUpperCase() !== 'EXCLUIR') {
+      setErrorMsg('Digite EXCLUIR para confirmar a remoção permanente da sua conta.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await deleteMyAccount();
+      setAuthUser(null);
+      const town = await fetchTownState().catch(() => null);
+      if (town) {
+        applyTownState(town);
+      }
+      setConfirmDelete(false);
+      setConfirmWord('');
+      closeModal();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível excluir a conta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="account-modal-title"
+    >
+      <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="account-modal-title" className="text-lg font-bold text-white">
+              Minha Conta &amp; Privacidade
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">{authUser.email}</p>
+          </div>
+          <button
+            type="button"
+            onClick={closeModal}
+            className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Fechar"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {/* Status de verificação */}
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs">
+            <div>
+              <span className="font-semibold text-slate-200">Status do e-mail</span>
+              <p className="mt-0.5 text-slate-400">
+                {authUser.emailVerified
+                  ? 'Verificado — liberado para cadastrar lojas'
+                  : 'Pendente de verificação'}
+              </p>
+            </div>
+            {authUser.emailVerified ? (
+              <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-300">
+                Verificado
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openModal('auth', { authMode: 'verify_email' })}
+                className="rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                Verificar agora
+              </button>
+            )}
+          </div>
+
+          {/* Nota de retenção LGPD */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs leading-relaxed text-slate-300">
+            <p className="font-semibold text-slate-100">
+              Retenção e transparência (LGPD · {CONSENT_POLICY_VERSION})
+            </p>
+            <p className="mt-1 text-slate-400">
+              Métricas de analytics são retidas por 12 meses; denúncias por 6 meses; visitantes sem
+              conta usam apenas um <code className="text-sky-300">guestId</code> anônimo no
+              navegador.
+            </p>
+            <div className="mt-2 flex gap-3">
+              <a
+                href="/privacidade"
+                onClick={(event) => {
+                  event.preventDefault();
+                  closeModal();
+                  navigate('/privacidade');
+                }}
+                className="text-sky-300 underline hover:text-sky-200"
+              >
+                Política de Privacidade
+              </a>
+              <a
+                href="/termos"
+                onClick={(event) => {
+                  event.preventDefault();
+                  closeModal();
+                  navigate('/termos');
+                }}
+                className="text-sky-300 underline hover:text-sky-200"
+              >
+                Termos de Uso
+              </a>
+            </div>
+          </div>
+
+          {feedback ? (
+            <p
+              role="status"
+              className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-200"
+            >
+              {feedback}
+            </p>
+          ) : null}
+
+          {errorMsg ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+            >
+              {errorMsg}
+            </p>
+          ) : null}
+
+          {/* Ações */}
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleExport()}
+              className="rounded-xl border border-sky-500/50 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+            >
+              Exportar meus dados (JSON)
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleLogout()}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500 hover:text-white disabled:opacity-50"
+            >
+              Sair da conta
+            </button>
+          </div>
+
+          {/* Exclusão LGPD com confirmação dupla */}
+          <div className="border-t border-slate-800 pt-3">
+            {!confirmDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="w-full rounded-xl border border-rose-500/40 bg-rose-950/25 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:border-rose-400"
+              >
+                Excluir minha conta
+              </button>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-rose-500/50 bg-rose-950/30 p-3 text-xs">
+                <p className="font-semibold text-rose-200">
+                  Atenção: ação permanente! Suas lojas serão desativadas (liberando os lotes) e seus
+                  dados pessoais serão apagados.
+                </p>
+                <label htmlFor="delete-confirm-word" className="block text-rose-100">
+                  Digite <strong>EXCLUIR</strong> para confirmar:
+                </label>
+                <input
+                  id="delete-confirm-word"
+                  type="text"
+                  value={confirmWord}
+                  onChange={(event) => setConfirmWord(event.target.value)}
+                  placeholder="EXCLUIR"
+                  className="w-full rounded-lg border border-rose-500/50 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      setConfirmWord('');
+                    }}
+                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDeleteAccount()}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                  >
+                    Confirmar exclusão
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ReportTargetType } from '@saas-town/shared';
+import type { AdminReportItem, ReportTargetType } from '@saas-town/shared';
 import { and, asc, eq, or } from 'drizzle-orm';
 import type { AppDatabase } from './client.js';
 import { reports, userBlocks } from './schema.js';
@@ -31,6 +31,22 @@ export interface SafetyRepository {
   isBlockedBetween(a: string, b: string): Promise<boolean>;
   createReport(input: CreateReportInput): Promise<{ id: string; createdAt: string }>;
   listReports(): Promise<ReportRecord[]>;
+  updateReportStatus(id: string, status: 'hidden' | 'dismissed'): Promise<AdminReportItem | null>;
+}
+
+function toAdminReportItem(row: typeof reports.$inferSelect): AdminReportItem {
+  const normalizedStatus: AdminReportItem['status'] =
+    row.status === 'hidden' || row.status === 'dismissed' ? row.status : 'open';
+  return {
+    id: row.id,
+    reporterKey: row.reporterKey,
+    targetType: row.targetType as ReportTargetType,
+    targetId: row.targetId,
+    contextSnapshot: row.contextSnapshot,
+    reason: row.reason,
+    status: normalizedStatus,
+    createdAt: row.createdAt,
+  };
 }
 
 export function createSqliteSafetyRepository(db: AppDatabase): SafetyRepository {
@@ -152,6 +168,20 @@ export function createSqliteSafetyRepository(db: AppDatabase): SafetyRepository 
         status: row.status,
         createdAt: row.createdAt,
       }));
+    },
+
+    async updateReportStatus(
+      id: string,
+      status: 'hidden' | 'dismissed',
+    ): Promise<AdminReportItem | null> {
+      const existing = db.select().from(reports).where(eq(reports.id, id)).get();
+      if (!existing) {
+        return null;
+      }
+
+      db.update(reports).set({ status }).where(eq(reports.id, id)).run();
+      const updated = db.select().from(reports).where(eq(reports.id, id)).get();
+      return updated ? toAdminReportItem(updated) : null;
     },
   };
 }

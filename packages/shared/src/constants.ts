@@ -46,3 +46,27 @@ export const INTENT_TAG_PRESETS = [
 ] as const;
 
 export const PHASE1_INTERIOR_STORE_SLUG = 'flowcrm';
+
+export const CONSENT_POLICY_VERSION = 'v1.0-2026-12';
+export const MAX_STORES_PER_ACCOUNT = 2;
+export const NEW_STORE_BADGE_DAYS = 7;
+
+export const LOGO_MAX_BYTES = 512 * 1024;
+export const LOGO_MAX_DIMENSION = 256;
+
+export const ANALYTICS_DEDUP_WINDOW_MS = 10 * 60 * 1000;
+
+export const STORE_NAME_MAX_LENGTH = 48;
+export const STORE_TAGLINE_MAX_LENGTH = 80;
+export const STORE_OUTDOOR_MAX_LENGTH = 40;
+export const STORE_HIGHLIGHTS_MAX_COUNT = 3;
+
+export const STORE_PROFILE_TAGS = [
+  'Agências',
+  'E-commerce',
+  'Solo Founders',
+  'Vendas',
+  'IA',
+] as const;
+
+export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

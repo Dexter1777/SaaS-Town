@@ -4,6 +4,7 @@ import {
   INTERIOR_WIDTH_PX,
   INTERIOR_WIDTH_TILES,
   PHASE1_INTERIOR_STORE_SLUG,
+  SLUG_REGEX,
   STREET_ROOM_ID,
   TILE_SIZE,
 } from './constants.js';
@@ -161,24 +162,40 @@ const FLOWCRM_COLLIDERS: readonly NamedCollider[] = [
 ];
 
 /**
+ * Cria o interior jogável padrão de uma loja SaaS (30×20 tiles = 480×320 px),
+ * com Showroom frontal e Escritório ao fundo separados por divisória de vidro.
+ */
+export function createStoreInteriorLayout(storeSlug: string): StoreInteriorLayout {
+  return {
+    storeSlug,
+    widthTiles: INTERIOR_WIDTH_TILES,
+    heightTiles: INTERIOR_HEIGHT_TILES,
+    tileSize: TILE_SIZE,
+    worldBounds: { ...INTERIOR_WORLD_BOUNDS },
+    spawn: { x: 240, y: 276 },
+    showroomRect: { x: 16, y: 128, width: 448, height: 176 },
+    officeRect: { x: 16, y: 16, width: 448, height: 96 },
+    partitionY: 112,
+    doorwayXRange: [208, 272],
+    exitRect: { x: 208, y: 288, width: 64, height: 24 },
+    hotspots: FLOWCRM_HOTSPOTS.map((hotspot) => ({
+      ...hotspot,
+      rect: { ...hotspot.rect },
+    })),
+    colliders: FLOWCRM_COLLIDERS.map((collider) => ({
+      ...collider,
+      rect: { ...collider.rect },
+    })),
+  };
+}
+
+/**
  * Interior jogável da loja demonstração FlowCRM (30×20 tiles = 480×320 px),
  * fiel ao conceito `docs/conceitos/flowcrm_saas_store_interior.jpg`.
  */
-export const FLOWCRM_INTERIOR_LAYOUT: StoreInteriorLayout = {
-  storeSlug: PHASE1_INTERIOR_STORE_SLUG,
-  widthTiles: INTERIOR_WIDTH_TILES,
-  heightTiles: INTERIOR_HEIGHT_TILES,
-  tileSize: TILE_SIZE,
-  worldBounds: INTERIOR_WORLD_BOUNDS,
-  spawn: { x: 240, y: 276 },
-  showroomRect: { x: 16, y: 128, width: 448, height: 176 },
-  officeRect: { x: 16, y: 16, width: 448, height: 96 },
-  partitionY: 112,
-  doorwayXRange: [208, 272],
-  exitRect: { x: 208, y: 288, width: 64, height: 24 },
-  hotspots: [...FLOWCRM_HOTSPOTS],
-  colliders: [...FLOWCRM_COLLIDERS],
-};
+export const FLOWCRM_INTERIOR_LAYOUT: StoreInteriorLayout = createStoreInteriorLayout(
+  PHASE1_INTERIOR_STORE_SLUG,
+);
 
 export interface RoomCollisionContext {
   roomId: RoomId;
@@ -188,10 +205,13 @@ export interface RoomCollisionContext {
 }
 
 export function getStoreInteriorLayout(storeSlug: string): StoreInteriorLayout | null {
+  if (!SLUG_REGEX.test(storeSlug)) {
+    return null;
+  }
   if (storeSlug === FLOWCRM_INTERIOR_LAYOUT.storeSlug) {
     return FLOWCRM_INTERIOR_LAYOUT;
   }
-  return null;
+  return createStoreInteriorLayout(storeSlug);
 }
 
 /**

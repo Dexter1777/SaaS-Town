@@ -2,11 +2,13 @@ import {
   BLOCK0_LAYOUT,
   type BlockPropPlacement,
   type Direction,
+  isStoreRecentlyApproved,
   type LotDefinition,
-  PHASE1_INTERIOR_STORE_SLUG,
   type PlayerSnapshot,
   type Point,
+  type PublicStoreDetail,
   type RoomId,
+  STREET_1_ID,
   STREET_ROOM_ID,
   TILE_SIZE,
 } from '@saas-town/shared';
@@ -76,7 +78,9 @@ export class StreetProtoScene extends Phaser.Scene {
   private lastNearbyLabel: string | null = null;
   private lastNearbyActionKey: string | null = null;
   private currentNearbyAction: NearbyAction | null = null;
-  private readonly nearbyAnchors: NearbyAnchor[] = [];
+  private readonly propAnchors: NearbyAnchor[] = [];
+  private readonly lotAnchors: NearbyAnchor[] = [];
+  private readonly lotDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private interactKey: Phaser.Input.Keyboard.Key | null = null;
   private isTransitioning = false;
   private initData: StreetSceneInitData = {};
@@ -91,14 +95,18 @@ export class StreetProtoScene extends Phaser.Scene {
   }
 
   public create(): void {
-    this.nearbyAnchors.length = 0;
+    this.propAnchors.length = 0;
+    this.lotAnchors.length = 0;
+    this.lotDisplayObjects.length = 0;
     this.remoteAvatars.clear();
     this.currentNearbyAction = null;
     this.lastNearbyLabel = null;
     this.lastNearbyActionKey = null;
 
+    useSessionStore.getState().setActiveStoreSlug(null);
+
     this.buildGroundLayer();
-    this.renderLots();
+    this.renderDynamicLots();
     this.renderProps();
 
     const { spawn, teleportLotIndex } = this.resolveInitialSpawn();
@@ -147,7 +155,9 @@ export class StreetProtoScene extends Phaser.Scene {
     const nearby = this.findNearbyAnchor(this.player.getWorldPosition());
     const nextLabel = nearby?.label ?? null;
     const nextAction = nearby?.action ?? null;
-    const nextActionKey = nextAction ? `${nextAction.kind}:${nextAction.label}` : null;
+    const nextActionKey = nextAction
+      ? `${nextAction.kind}:${nextAction.storeSlug ?? nextAction.lotIndex ?? nextAction.label}`
+      : null;
 
     const changed =
       nextLabel !== this.lastNearbyLabel || nextActionKey !== this.lastNearbyActionKey;
@@ -171,6 +181,20 @@ export class StreetProtoScene extends Phaser.Scene {
 
     const slug = this.initData.initialStoreSlug?.toLowerCase();
     if (slug) {
+      const storeFromState = useSessionStore
+        .getState()
+        .townStores.find((s) => s.slug.toLowerCase() === slug && s.streetId === STREET_1_ID);
+
+      if (storeFromState && storeFromState.lotIndex !== null) {
+        const lot = BLOCK0_LAYOUT.lots.find((l) => l.lotIndex === storeFromState.lotIndex);
+        if (lot) {
+          return {
+            spawn: getLotSidewalkSpawn(lot),
+            teleportLotIndex: lot.lotIndex,
+          };
+        }
+      }
+
       const matchedLot = BLOCK0_LAYOUT.lots.find((lot) => lot.storeSlug?.toLowerCase() === slug);
       if (matchedLot) {
         return {
@@ -224,6 +248,10 @@ export class StreetProtoScene extends Phaser.Scene {
           this.executeNearbyAction(this.currentNearbyAction);
         }
       },
+      onTownStoresChanged: () => {
+        this.renderDynamicLots();
+        this.syncTelemetry(true);
+      },
     });
 
     this.syncRemoteSnapshots(initialRemotes);
@@ -232,12 +260,20 @@ export class StreetProtoScene extends Phaser.Scene {
       void socketClient.teleportLot(teleportLotIndex);
     }
 
-    // Reage a alterações de perfil (skin/nome) e bloqueios/mute feitos na UI React
     let prevSkin = useSessionStore.getState().skin;
+    let prevTownStores = useSessionStore.getState().townStores;
+    let prevReserved = useSessionStore.getState().reservedLotIndices;
+
     const unsubscribeSession = useSessionStore.subscribe((state) => {
       if (state.skin !== prevSkin) {
         prevSkin = state.skin;
         this.player?.setSkin(state.skin);
+      }
+      if (state.townStores !== prevTownStores || state.reservedLotIndices !== prevReserved) {
+        prevTownStores = state.townStores;
+        prevReserved = state.reservedLotIndices;
+        this.renderDynamicLots();
+        this.syncTelemetry(true);
       }
       for (const [actorKey, remote] of this.remoteAvatars.entries()) {
         if (
@@ -257,6 +293,7 @@ export class StreetProtoScene extends Phaser.Scene {
         remote.destroy();
       }
       this.remoteAvatars.clear();
+      this.clearDynamicLots();
     });
   }
 
@@ -302,6 +339,10 @@ export class StreetProtoScene extends Phaser.Scene {
   private executeNearbyAction(action: NearbyAction): void {
     if (action.kind === 'enter_store' && action.storeSlug) {
       void this.enterStoreInterior(action.storeSlug);
+      return;
+    }
+    if (action.kind === 'claim_lot') {
+      useSessionStore.getState().openModal('create_store', { lotIndex: action.lotIndex ?? null });
     }
   }
 
@@ -351,51 +392,81 @@ export class StreetProtoScene extends Phaser.Scene {
     groundLayer.setVertexRoundMode('fullAuto');
   }
 
-  private renderLots(): void {
+  private clearDynamicLots(): void {
+    for (const obj of this.lotDisplayObjects) {
+      obj.destroy();
+    }
+    this.lotDisplayObjects.length = 0;
+    this.lotAnchors.length = 0;
+  }
+
+  private trackLotObject<T extends Phaser.GameObjects.GameObject>(obj: T): T {
+    this.lotDisplayObjects.push(obj);
+    return obj;
+  }
+
+  private renderDynamicLots(): void {
+    this.clearDynamicLots();
+
+    const { townStores, reservedLotIndices } = useSessionStore.getState();
+
     for (const lot of BLOCK0_LAYOUT.lots) {
-      if (lot.status === 'demo') {
-        this.renderDemoStoreLot(lot);
+      const dynamicStore = townStores.find(
+        (store) => store.streetId === STREET_1_ID && store.lotIndex === lot.lotIndex,
+      );
+
+      if (dynamicStore) {
+        this.renderOccupiedStoreLot(lot, dynamicStore);
+      } else if (reservedLotIndices.includes(lot.lotIndex)) {
+        this.renderReservedLot(lot);
       } else {
         this.renderFreeLot(lot);
       }
     }
   }
 
-  private renderDemoStoreLot(lot: LotDefinition): void {
+  private renderOccupiedStoreLot(lot: LotDefinition, store: PublicStoreDetail): void {
     const { bounds, collider, doorRect } = lot;
-    const accentNum = hexColorToNumber(lot.accentColor);
+    const accentNum = hexColorToNumber(store.accentColor);
     const centerX = Math.round(bounds.x + bounds.width / 2);
     const facadeBottomY = collider.y + collider.height;
     const facadeDepth = computeYSortDepth(facadeBottomY);
-    const hasInterior = lot.storeSlug === PHASE1_INTERIOR_STORE_SLUG;
+    const hasInterior = store.hasInterior || !store.isDemo;
+    const isNewStore =
+      !store.isDemo && (Boolean(store.isNew) || isStoreRecentlyApproved(store.approvedAt ?? null));
 
     // 1. Fachada completa de tijolos (112x112 alinhada 1:1 com `lot.bounds`)
     const brickEntry = getAssetEntry('brick_wall');
-    this.add
-      .image(bounds.x, bounds.y, brickEntry.key)
-      .setOrigin(brickEntry.originX, brickEntry.originY)
-      .setDepth(facadeDepth)
-      .setVertexRoundMode('fullAuto');
+    this.trackLotObject(
+      this.add
+        .image(bounds.x, bounds.y, brickEntry.key)
+        .setOrigin(brickEntry.originX, brickEntry.originY)
+        .setDepth(facadeDepth)
+        .setVertexRoundMode('fullAuto'),
+    );
 
     // 2. Divisão de profundidade do telhado (parapeito + telhado em camada overhead)
-    this.add
-      .image(bounds.x, bounds.y, brickEntry.key)
-      .setOrigin(brickEntry.originX, brickEntry.originY)
-      .setCrop(0, 0, brickEntry.width, 40)
-      .setDepth(DEPTH_OVERHEAD)
-      .setVertexRoundMode('fullAuto');
+    this.trackLotObject(
+      this.add
+        .image(bounds.x, bounds.y, brickEntry.key)
+        .setOrigin(brickEntry.originX, brickEntry.originY)
+        .setCrop(0, 0, brickEntry.width, 40)
+        .setDepth(DEPTH_OVERHEAD)
+        .setVertexRoundMode('fullAuto'),
+    );
 
     // 3. Porta de vidro alinhada ao recuo da porta no térreo (avatar caminha à frente)
     const doorEntry = getAssetEntry('glass_door');
     const doorCenterX = doorRect ? Math.round(doorRect.x + doorRect.width / 2) : centerX;
-    const doorSprite = this.add
-      .image(doorCenterX, bounds.y + bounds.height, doorEntry.key)
-      .setOrigin(doorEntry.originX, doorEntry.originY)
-      .setDepth(facadeDepth + 1)
-      .setVertexRoundMode('fullAuto');
+    const doorSprite = this.trackLotObject(
+      this.add
+        .image(doorCenterX, bounds.y + bounds.height, doorEntry.key)
+        .setOrigin(doorEntry.originX, doorEntry.originY)
+        .setDepth(facadeDepth + 1)
+        .setVertexRoundMode('fullAuto'),
+    );
 
-    if (hasInterior && lot.storeSlug) {
-      const targetSlug = lot.storeSlug;
+    if (hasInterior) {
       doorSprite.setInteractive({ useHandCursor: true });
       doorSprite.on(
         Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
@@ -406,7 +477,7 @@ export class StreetProtoScene extends Phaser.Scene {
           event: Phaser.Types.Input.EventData,
         ) => {
           event.stopPropagation();
-          void this.enterStoreInterior(targetSlug);
+          void this.enterStoreInterior(store.slug);
         },
       );
     }
@@ -414,68 +485,156 @@ export class StreetProtoScene extends Phaser.Scene {
     // 4. Toldo (awning) em camada overhead com tint API oficial do Phaser 4
     const awningEntry = getAssetEntry('awning');
     const awningY = bounds.y + 76;
-    const awning = this.add
-      .image(centerX, awningY, awningEntry.key)
-      .setOrigin(awningEntry.originX, awningEntry.originY)
-      .setDepth(DEPTH_OVERHEAD + 10)
-      .setVertexRoundMode('fullAuto');
+    const awning = this.trackLotObject(
+      this.add
+        .image(centerX, awningY, awningEntry.key)
+        .setOrigin(awningEntry.originX, awningEntry.originY)
+        .setDepth(DEPTH_OVERHEAD + 10)
+        .setVertexRoundMode('fullAuto'),
+    );
 
     if (this.renderer.type === Phaser.WEBGL) {
       awning.setTint(accentNum).setTintMode(Phaser.TintModes.MULTIPLY);
     }
 
-    // 5. Letreiro comercial nítido na platibanda + selo discreto "Demo"
+    // 5. Letreiro comercial nítido na platibanda + selo "Demo" ou "Novo!"
     const signY = bounds.y + 34;
-    const signBg = this.add.graphics();
+    const signBg = this.trackLotObject(this.add.graphics());
     signBg.setDepth(DEPTH_OVERHEAD + 15);
     signBg.fillStyle(0x0f172a, 0.94);
     signBg.fillRect(bounds.x + 8, signY - 8, bounds.width - 16, 16);
     signBg.lineStyle(1, accentNum, 0.95);
     signBg.strokeRect(bounds.x + 8.5, signY - 7.5, bounds.width - 17, 15);
 
-    this.add
-      .text(centerX - 11, signY, lot.label, {
-        fontFamily: 'monospace',
-        fontSize: '8px',
-        fontStyle: 'bold',
-        color: '#f8fafc',
-        resolution: 4,
-      })
-      .setOrigin(0.5, 0.5)
-      .setDepth(DEPTH_OVERHEAD + 16);
+    const shortName = store.name.length > 12 ? `${store.name.slice(0, 11)}…` : store.name;
+    const hasCornerBadge = store.isDemo || isNewStore;
 
-    // Pill "Demo" discreta no canto direito do letreiro
-    const pillX = bounds.x + bounds.width - 23;
-    signBg.fillStyle(accentNum, 0.95);
-    signBg.fillRect(pillX - 12, signY - 4, 22, 8);
+    this.trackLotObject(
+      this.add
+        .text(hasCornerBadge ? centerX - 12 : centerX, signY, shortName, {
+          fontFamily: 'monospace',
+          fontSize: '7.5px',
+          fontStyle: 'bold',
+          color: '#f8fafc',
+          resolution: 4,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(DEPTH_OVERHEAD + 16),
+    );
 
-    this.add
-      .text(pillX - 1, signY, 'Demo', {
-        fontFamily: 'monospace',
-        fontSize: '6px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        resolution: 4,
-      })
-      .setOrigin(0.5, 0.5)
-      .setDepth(DEPTH_OVERHEAD + 16);
+    if (store.isDemo) {
+      const pillX = bounds.x + bounds.width - 23;
+      signBg.fillStyle(accentNum, 0.95);
+      signBg.fillRect(pillX - 12, signY - 4, 22, 8);
 
-    // Âncora de proximidade na porta da loja demo
-    this.nearbyAnchors.push({
+      this.trackLotObject(
+        this.add
+          .text(pillX - 1, signY, 'Demo', {
+            fontFamily: 'monospace',
+            fontSize: '6px',
+            fontStyle: 'bold',
+            color: '#ffffff',
+            resolution: 4,
+          })
+          .setOrigin(0.5, 0.5)
+          .setDepth(DEPTH_OVERHEAD + 16),
+      );
+    } else if (isNewStore) {
+      // Selo verde "Recém-inaugurado"
+      const badgeY = bounds.y + 14;
+      signBg.fillStyle(0x065f46, 0.95);
+      signBg.fillRoundedRect(centerX - 38, badgeY - 5, 76, 10, 3);
+      signBg.lineStyle(1, 0x34d399, 0.95);
+      signBg.strokeRoundedRect(centerX - 37.5, badgeY - 4.5, 75, 9, 3);
+
+      this.trackLotObject(
+        this.add
+          .text(centerX, badgeY, 'Recém-inaugurado', {
+            fontFamily: 'monospace',
+            fontSize: '5.5px',
+            fontStyle: 'bold',
+            color: '#a7f3d0',
+            resolution: 4,
+          })
+          .setOrigin(0.5, 0.5)
+          .setDepth(DEPTH_OVERHEAD + 16),
+      );
+    }
+
+    // Âncora de proximidade na porta da loja
+    const suffix = store.isDemo
+      ? hasInterior
+        ? 'Loja demonstração · Porta aberta'
+        : 'Loja demonstração'
+      : isNewStore
+        ? 'Recém-inaugurado · Porta aberta'
+        : 'Porta aberta';
+
+    this.lotAnchors.push({
       x: doorCenterX,
       y: bounds.y + bounds.height,
       radius: 46,
-      label: hasInterior
-        ? `${lot.label} (Loja demonstração · Porta aberta)`
-        : `${lot.label} (Loja demonstração)`,
-      action:
-        hasInterior && lot.storeSlug
-          ? {
-              label: `E · Entrar na ${lot.label}`,
-              kind: 'enter_store',
-              storeSlug: lot.storeSlug,
-            }
-          : null,
+      label: `${store.name} (${suffix})`,
+      action: hasInterior
+        ? {
+            label: `E · Entrar na ${store.name}`,
+            kind: 'enter_store',
+            storeSlug: store.slug,
+          }
+        : null,
+    });
+  }
+
+  private renderReservedLot(lot: LotDefinition): void {
+    const { bounds, collider } = lot;
+    const centerX = Math.round(bounds.x + bounds.width / 2);
+
+    const border = this.trackLotObject(this.add.graphics());
+    border.setDepth(DEPTH_DECAL);
+    border.lineStyle(1, 0xf59e0b, 0.8);
+    border.strokeRect(collider.x + 2.5, collider.y + 2.5, collider.width - 5, collider.height - 5);
+    border.fillStyle(0x451a03, 0.18);
+    border.fillRect(collider.x + 3, collider.y + 3, collider.width - 6, collider.height - 6);
+
+    const signEntry = getAssetEntry('free_lot_sign');
+    const signY = collider.y + collider.height - 14;
+    const signDepth = computeYSortDepth(signY);
+
+    this.trackLotObject(
+      this.add
+        .image(centerX, signY, signEntry.key)
+        .setOrigin(signEntry.originX, signEntry.originY)
+        .setDepth(signDepth)
+        .setVertexRoundMode('fullAuto'),
+    );
+
+    const labelY = signY + 8;
+    const badge = this.trackLotObject(this.add.graphics());
+    badge.setDepth(signDepth + 1);
+    badge.fillStyle(0x0f172a, 0.9);
+    badge.fillRect(centerX - 38, labelY - 6, 76, 12);
+    badge.lineStyle(1, 0xf59e0b, 0.9);
+    badge.strokeRect(centerX - 37.5, labelY - 5.5, 75, 11);
+
+    this.trackLotObject(
+      this.add
+        .text(centerX, labelY, 'Lote Reservado', {
+          fontFamily: 'monospace',
+          fontSize: '6.5px',
+          fontStyle: 'bold',
+          color: '#fde68a',
+          resolution: 4,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(signDepth + 2),
+    );
+
+    this.lotAnchors.push({
+      x: centerX,
+      y: collider.y + collider.height + 16,
+      radius: 42,
+      label: `Lote ${lot.lotIndex + 1} · Em revisão`,
+      action: null,
     });
   }
 
@@ -483,7 +642,7 @@ export class StreetProtoScene extends Phaser.Scene {
     const { bounds, collider } = lot;
     const centerX = Math.round(bounds.x + bounds.width / 2);
 
-    const border = this.add.graphics();
+    const border = this.trackLotObject(this.add.graphics());
     border.setDepth(DEPTH_DECAL);
     border.lineStyle(1, 0x94a3b8, 0.75);
     border.strokeRect(collider.x + 2.5, collider.y + 2.5, collider.width - 5, collider.height - 5);
@@ -494,37 +653,59 @@ export class StreetProtoScene extends Phaser.Scene {
     const signY = collider.y + collider.height - 14;
     const signDepth = computeYSortDepth(signY);
 
-    this.add
-      .image(centerX, signY, signEntry.key)
-      .setOrigin(signEntry.originX, signEntry.originY)
-      .setDepth(signDepth)
-      .setVertexRoundMode('fullAuto');
+    const signSprite = this.trackLotObject(
+      this.add
+        .image(centerX, signY, signEntry.key)
+        .setOrigin(signEntry.originX, signEntry.originY)
+        .setDepth(signDepth)
+        .setVertexRoundMode('fullAuto'),
+    );
+
+    signSprite.setInteractive({ useHandCursor: true });
+    signSprite.on(
+      Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
+      (
+        _pointer: Phaser.Input.Pointer,
+        _localX: number,
+        _localY: number,
+        event: Phaser.Types.Input.EventData,
+      ) => {
+        event.stopPropagation();
+        useSessionStore.getState().openModal('create_store', { lotIndex: lot.lotIndex });
+      },
+    );
 
     const labelY = signY + 8;
-    const badge = this.add.graphics();
+    const badge = this.trackLotObject(this.add.graphics());
     badge.setDepth(signDepth + 1);
     badge.fillStyle(0x0f172a, 0.88);
     badge.fillRect(centerX - 34, labelY - 6, 68, 12);
     badge.lineStyle(1, 0x34d399, 0.85);
     badge.strokeRect(centerX - 33.5, labelY - 5.5, 67, 11);
 
-    this.add
-      .text(centerX, labelY, lot.label, {
-        fontFamily: 'monospace',
-        fontSize: '7px',
-        fontStyle: 'bold',
-        color: '#a7f3d0',
-        resolution: 4,
-      })
-      .setOrigin(0.5, 0.5)
-      .setDepth(signDepth + 2);
+    this.trackLotObject(
+      this.add
+        .text(centerX, labelY, 'Lote Livre +', {
+          fontFamily: 'monospace',
+          fontSize: '7px',
+          fontStyle: 'bold',
+          color: '#a7f3d0',
+          resolution: 4,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(signDepth + 2),
+    );
 
-    this.nearbyAnchors.push({
+    this.lotAnchors.push({
       x: centerX,
       y: collider.y + collider.height + 16,
       radius: 42,
-      label: `${lot.label} (Lote ${lot.lotIndex + 1} disponível)`,
-      action: null,
+      label: `Lote Livre + (Lote ${lot.lotIndex + 1} disponível)`,
+      action: {
+        label: `E · Cadastrar SaaS (Lote ${lot.lotIndex + 1})`,
+        kind: 'claim_lot',
+        lotIndex: lot.lotIndex,
+      },
     });
   }
 
@@ -583,7 +764,7 @@ export class StreetProtoScene extends Phaser.Scene {
 
     if (prop.assetId !== 'billboard_roof') {
       const displayLabel = prop.assetId === 'bus_stop' ? label : `Outdoor · ${label}`;
-      this.nearbyAnchors.push({
+      this.propAnchors.push({
         x: prop.x,
         y: prop.y,
         radius: 40,
@@ -642,7 +823,8 @@ export class StreetProtoScene extends Phaser.Scene {
     let closest: NearbyAnchor | null = null;
     let closestDist = Number.POSITIVE_INFINITY;
 
-    for (const anchor of this.nearbyAnchors) {
+    const allAnchors = [...this.lotAnchors, ...this.propAnchors];
+    for (const anchor of allAnchors) {
       const dist = Math.hypot(pos.x - anchor.x, pos.y - anchor.y);
       if (dist <= anchor.radius && dist < closestDist) {
         closestDist = dist;
@@ -698,7 +880,9 @@ export class StreetProtoScene extends Phaser.Scene {
 
     this.lastNearbyLabel = label;
     this.currentNearbyAction = action;
-    this.lastNearbyActionKey = action ? `${action.kind}:${action.label}` : null;
+    this.lastNearbyActionKey = action
+      ? `${action.kind}:${action.storeSlug ?? action.lotIndex ?? action.label}`
+      : null;
 
     const snapshot = this.publishDebugSnapshot(label, action);
 

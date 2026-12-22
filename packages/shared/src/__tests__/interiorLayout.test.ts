@@ -129,7 +129,7 @@ describe('FLOWCRM_INTERIOR_LAYOUT', () => {
 });
 
 describe('getRoomCollisionContext', () => {
-  it('returns canonical street and FlowCRM interior contexts and null for unknown rooms', () => {
+  it('returns canonical street and store interior contexts and null for invalid store slugs', () => {
     const streetCtx = getRoomCollisionContext(STREET_ROOM_ID);
     expect(streetCtx).not.toBeNull();
     expect(streetCtx?.bounds).toEqual(BLOCK0_LAYOUT.worldBounds);
@@ -142,9 +142,15 @@ describe('getRoomCollisionContext', () => {
     expect(flowCtx?.spawn).toEqual(FLOWCRM_INTERIOR_LAYOUT.spawn);
     expect(flowCtx?.colliders).toEqual(FLOWCRM_INTERIOR_LAYOUT.colliders);
 
-    expect(getRoomCollisionContext(storeRoomId('mailspark'))).toBeNull();
+    const genericCtx = getRoomCollisionContext(storeRoomId('meu-saas'));
+    expect(genericCtx).not.toBeNull();
+    expect(genericCtx?.bounds).toEqual(FLOWCRM_INTERIOR_LAYOUT.worldBounds);
+    expect(genericCtx?.spawn).toEqual(FLOWCRM_INTERIOR_LAYOUT.spawn);
+
+    expect(getRoomCollisionContext(storeRoomId('Invalid Slug!'))).toBeNull();
     expect(getStoreInteriorLayout('flowcrm')).toBe(FLOWCRM_INTERIOR_LAYOUT);
-    expect(getStoreInteriorLayout('unknown')).toBeNull();
+    expect(getStoreInteriorLayout('INVALID_SLUG')).toBeNull();
+    expect(getStoreInteriorLayout('')).toBeNull();
   });
 });
 

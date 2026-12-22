@@ -1,9 +1,32 @@
 import {
+  type AdminReportItem,
+  type AdminStoreReviewItem,
+  type AdminUserSummary,
+  type AnalyticsEventType,
+  type AuthMeResponse,
+  type AuthUser,
+  type CouponClaimResponse,
+  type CreateStoreInput,
   DEMO_STORE_SEEDS,
+  type ForgotPasswordInput,
+  type FounderStoreRecord,
   type HealthResponse,
+  LOGO_MAX_BYTES,
+  type LoginInput,
   type PublicStoreDetail,
+  type PublicStoreQuestion,
   type PublicStoreSummary,
+  type QuestionLeadKind,
+  type QuestionLeadStatus,
+  type RegisterInput,
   type ReportTargetType,
+  type ResetPasswordInput,
+  type StoreDashboardResponse,
+  type StoreInteractionState,
+  type UpdateStoreInput,
+  type UserDataExport,
+  type UserStatus,
+  type VerifyEmailInput,
 } from '@saas-town/shared';
 
 export interface CreateReportInput {
@@ -17,6 +40,54 @@ export interface CreateReportInput {
 export interface CreateReportResponse {
   id: string;
   createdAt: string;
+}
+
+export interface TownLotState {
+  lotIndex: number;
+  status: 'demo' | 'approved' | 'pending' | 'free';
+  store: PublicStoreSummary | null;
+}
+
+export interface TownStateResponse {
+  street: {
+    id: string;
+    name: string;
+    lotCount: number;
+  };
+  lots: TownLotState[];
+}
+
+export class ApiError extends Error {
+  public readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: string; message?: string };
+    return data.error || data.message || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function apiFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    credentials: 'include',
+    ...init,
+  });
+
+  if (!response.ok) {
+    const msg = await parseErrorMessage(response, `Erro na requisição (HTTP ${response.status})`);
+    throw new ApiError(msg, response.status);
+  }
+
+  return (await response.json()) as T;
 }
 
 export function buildDemoFallbackStores(): PublicStoreSummary[] {
@@ -39,12 +110,31 @@ export function buildDemoFallbackStores(): PublicStoreSummary[] {
   }));
 }
 
-export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  const response = await fetch('/api/health', { signal });
-  if (!response.ok) {
-    throw new Error(`Falha ao consultar /api/health (HTTP ${response.status})`);
+export function validateLogoFileClient(file: File): string | null {
+  if (file.size > LOGO_MAX_BYTES) {
+    return 'O logo deve ter no máximo 512 KB.';
   }
-  return (await response.json()) as HealthResponse;
+  const lowerName = file.name.toLowerCase();
+  const isSvg = file.type === 'image/svg+xml' || lowerName.endsWith('.svg');
+  if (isSvg) {
+    return 'Arquivos SVG não são aceitos por segurança. Envie PNG ou WEBP.';
+  }
+  const allowedMime = file.type === 'image/png' || file.type === 'image/webp';
+  const allowedExt = lowerName.endsWith('.png') || lowerName.endsWith('.webp');
+  if (!allowedMime && !allowedExt) {
+    return 'Formato inválido. Envie apenas imagem PNG ou WEBP.';
+  }
+  return null;
+}
+
+// --- Saúde & Estado Público ---
+
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return apiFetchJson<HealthResponse>('/api/health', { signal });
+}
+
+export async function fetchTownState(signal?: AbortSignal): Promise<TownStateResponse> {
+  return apiFetchJson<TownStateResponse>('/api/town/state', { signal });
 }
 
 export async function fetchPublicStores(
@@ -61,12 +151,9 @@ export async function fetchPublicStores(
   const query = params.toString();
   const url = query ? `/api/stores?${query}` : '/api/stores';
 
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`Falha ao listar lojas (HTTP ${response.status})`);
-  }
-
-  const data = (await response.json()) as PublicStoreSummary[] | { stores: PublicStoreSummary[] };
+  const data = await apiFetchJson<PublicStoreSummary[] | { stores: PublicStoreSummary[] }>(url, {
+    signal,
+  });
   return Array.isArray(data) ? data : data.stores;
 }
 
@@ -74,17 +161,26 @@ export async function fetchPublicStoreBySlug(
   slug: string,
   signal?: AbortSignal,
 ): Promise<PublicStoreDetail | null> {
-  const response = await fetch(`/api/stores/${encodeURIComponent(slug)}`, { signal });
+  const response = await fetch(`/api/stores/${encodeURIComponent(slug)}`, {
+    credentials: 'include',
+    signal,
+  });
   if (response.status === 404) {
     return null;
   }
   if (!response.ok) {
-    throw new Error(`Falha ao carregar loja "${slug}" (HTTP ${response.status})`);
+    const msg = await parseErrorMessage(
+      response,
+      `Falha ao carregar loja "${slug}" (HTTP ${response.status})`,
+    );
+    throw new ApiError(msg, response.status);
   }
 
   const data = (await response.json()) as PublicStoreDetail | { store: PublicStoreDetail };
   return 'store' in data ? data.store : data;
 }
+
+// --- Segurança (Bloqueios & Denúncias) ---
 
 function extractBlockedKeys(payload: unknown): string[] {
   if (Array.isArray(payload)) {
@@ -101,49 +197,331 @@ function extractBlockedKeys(payload: unknown): string[] {
 }
 
 export async function fetchBlocks(actorKey: string, signal?: AbortSignal): Promise<string[]> {
-  const response = await fetch(`/api/blocks?actorKey=${encodeURIComponent(actorKey)}`, { signal });
-  if (!response.ok) {
-    throw new Error(`Falha ao consultar bloqueios (HTTP ${response.status})`);
-  }
-  const data: unknown = await response.json();
+  const data = await apiFetchJson<unknown>(`/api/blocks?actorKey=${encodeURIComponent(actorKey)}`, {
+    signal,
+  });
   return extractBlockedKeys(data);
 }
 
 export async function createBlock(blockerKey: string, blockedKey: string): Promise<string[]> {
-  const response = await fetch('/api/blocks', {
+  const data = await apiFetchJson<unknown>('/api/blocks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ blockerKey, blockedKey }),
   });
-  if (!response.ok) {
-    throw new Error(`Não foi possível bloquear o usuário (HTTP ${response.status})`);
-  }
-  const data: unknown = await response.json();
   return extractBlockedKeys(data);
 }
 
 export async function deleteBlock(blockerKey: string, blockedKey: string): Promise<string[]> {
-  const response = await fetch('/api/blocks', {
+  const data = await apiFetchJson<unknown>('/api/blocks', {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ blockerKey, blockedKey }),
   });
-  if (!response.ok) {
-    throw new Error(`Não foi possível desbloquear o usuário (HTTP ${response.status})`);
-  }
-  const data: unknown = await response.json();
   return extractBlockedKeys(data);
 }
 
 export async function createReport(input: CreateReportInput): Promise<CreateReportResponse> {
-  const response = await fetch('/api/reports', {
+  const data = await apiFetchJson<CreateReportResponse | { report: CreateReportResponse }>(
+    '/api/reports',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+  return 'report' in data ? data.report : data;
+}
+
+// --- Auth & LGPD ---
+
+export async function fetchAuthMe(signal?: AbortSignal): Promise<AuthUser | null> {
+  const data = await apiFetchJson<AuthMeResponse>('/api/auth/me', { signal });
+  return data.user ?? null;
+}
+
+export async function registerAccount(
+  input: RegisterInput,
+): Promise<{ user: AuthUser; emailVerificationRequired?: boolean }> {
+  return apiFetchJson<{ user: AuthUser; emailVerificationRequired?: boolean }>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function loginAccount(input: LoginInput): Promise<{ user: AuthUser }> {
+  return apiFetchJson<{ user: AuthUser }>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  if (!response.ok) {
-    throw new Error(`Não foi possível enviar a denúncia (HTTP ${response.status})`);
+}
+
+export async function logoutAccount(): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>('/api/auth/logout', {
+    method: 'POST',
+  });
+}
+
+export async function verifyEmailToken(
+  input: VerifyEmailInput,
+): Promise<{ ok: true; user?: AuthUser }> {
+  return apiFetchJson<{ ok: true; user?: AuthUser }>('/api/auth/verify-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function forgotPassword(input: ForgotPasswordInput): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function resetPassword(input: ResetPasswordInput): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function exportMyData(): Promise<UserDataExport> {
+  return apiFetchJson<UserDataExport>('/api/auth/me/export');
+}
+
+export async function deleteMyAccount(): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>('/api/auth/me', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  });
+}
+
+// --- Founder: Lojas & Upload ---
+
+export async function fetchFounderStores(signal?: AbortSignal): Promise<FounderStoreRecord[]> {
+  const data = await apiFetchJson<{ stores: FounderStoreRecord[] }>('/api/founder/stores', {
+    signal,
+  });
+  return data.stores;
+}
+
+export async function createFounderStore(
+  input: CreateStoreInput,
+): Promise<{ store: FounderStoreRecord }> {
+  return apiFetchJson<{ store: FounderStoreRecord }>('/api/stores', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateFounderStore(
+  storeId: string,
+  input: UpdateStoreInput,
+): Promise<{ store: FounderStoreRecord; pendingReview: boolean }> {
+  return apiFetchJson<{ store: FounderStoreRecord; pendingReview: boolean }>(
+    `/api/stores/${encodeURIComponent(storeId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deactivateFounderStore(storeId: string): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>(`/api/stores/${encodeURIComponent(storeId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function uploadStoreLogo(
+  storeId: string,
+  file: File,
+): Promise<{ store: FounderStoreRecord; logoUrl: string; pendingReview: boolean }> {
+  const validationError = validateLogoFileClient(file);
+  if (validationError) {
+    throw new ApiError(validationError, 400);
   }
-  const data = (await response.json()) as CreateReportResponse | { report: CreateReportResponse };
-  return 'report' in data ? data.report : data;
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  return apiFetchJson<{ store: FounderStoreRecord; logoUrl: string; pendingReview: boolean }>(
+    `/api/stores/${encodeURIComponent(storeId)}/logo`,
+    {
+      method: 'POST',
+      body: formData,
+    },
+  );
+}
+
+// --- Interações & Métricas ---
+
+export async function fetchStoreQuestions(
+  storeId: string,
+  signal?: AbortSignal,
+): Promise<PublicStoreQuestion[]> {
+  const data = await apiFetchJson<{ questions: PublicStoreQuestion[] }>(
+    `/api/stores/${encodeURIComponent(storeId)}/questions`,
+    { signal },
+  );
+  return data.questions;
+}
+
+export async function createStoreQuestionOrLead(
+  storeId: string,
+  input: { kind: QuestionLeadKind; message: string; shareEmail?: boolean },
+): Promise<{ ok?: boolean; id?: string }> {
+  return apiFetchJson<{ ok?: boolean; id?: string }>(
+    `/api/stores/${encodeURIComponent(storeId)}/questions`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function moderateStoreQuestion(
+  questionId: string,
+  input: { answer?: string; status?: QuestionLeadStatus; isHidden?: boolean },
+): Promise<{ ok?: boolean }> {
+  return apiFetchJson<{ ok?: boolean }>(`/api/questions/${encodeURIComponent(questionId)}/answer`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function claimStoreCoupon(storeId: string): Promise<CouponClaimResponse> {
+  return apiFetchJson<CouponClaimResponse>(
+    `/api/stores/${encodeURIComponent(storeId)}/coupon/claim`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export async function toggleStoreRecommend(
+  storeId: string,
+): Promise<{ recommended: boolean; recommendationsCount: number }> {
+  return apiFetchJson<{ recommended: boolean; recommendationsCount: number }>(
+    `/api/stores/${encodeURIComponent(storeId)}/recommend`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export async function toggleStoreFavorite(storeId: string): Promise<{ favorited: boolean }> {
+  return apiFetchJson<{ favorited: boolean }>(
+    `/api/stores/${encodeURIComponent(storeId)}/favorite`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export async function fetchStoreInteractionState(
+  storeId: string,
+  signal?: AbortSignal,
+): Promise<StoreInteractionState> {
+  return apiFetchJson<StoreInteractionState>(
+    `/api/stores/${encodeURIComponent(storeId)}/interaction-state`,
+    { signal },
+  );
+}
+
+export async function recordStoreAnalytics(
+  storeId: string,
+  eventType: AnalyticsEventType,
+  actorKey?: string,
+): Promise<void> {
+  try {
+    await fetch(`/api/stores/${encodeURIComponent(storeId)}/analytics`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventType, actorKey }),
+    });
+  } catch {
+    // Analytics falham silenciosamente se offline
+  }
+}
+
+export async function fetchStoreDashboard(
+  storeId: string,
+  signal?: AbortSignal,
+): Promise<StoreDashboardResponse> {
+  return apiFetchJson<StoreDashboardResponse>(
+    `/api/stores/${encodeURIComponent(storeId)}/dashboard`,
+    { signal },
+  );
+}
+
+// --- Admin ---
+
+export async function fetchAdminStores(signal?: AbortSignal): Promise<AdminStoreReviewItem[]> {
+  const data = await apiFetchJson<{ stores: AdminStoreReviewItem[] }>('/api/admin/stores', {
+    signal,
+  });
+  return data.stores;
+}
+
+export async function applyAdminStoreAction(
+  storeId: string,
+  action: 'approve' | 'reject_pending_changes' | 'hide' | 'deactivate',
+): Promise<{ store: FounderStoreRecord }> {
+  return apiFetchJson<{ store: FounderStoreRecord }>(
+    `/api/admin/stores/${encodeURIComponent(storeId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
+export async function fetchAdminReports(signal?: AbortSignal): Promise<AdminReportItem[]> {
+  const data = await apiFetchJson<{ reports: AdminReportItem[] }>('/api/admin/reports', {
+    signal,
+  });
+  return data.reports;
+}
+
+export async function updateAdminReport(
+  reportId: string,
+  status: 'hidden' | 'dismissed',
+): Promise<{ ok?: boolean }> {
+  return apiFetchJson<{ ok?: boolean }>(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function fetchAdminUsers(signal?: AbortSignal): Promise<AdminUserSummary[]> {
+  const data = await apiFetchJson<{ users: AdminUserSummary[] }>('/api/admin/users', { signal });
+  return data.users;
+}
+
+export async function updateAdminUser(
+  userId: string,
+  input: { status?: UserStatus; maxStoresLimit?: number },
+): Promise<{ ok?: boolean }> {
+  return apiFetchJson<{ ok?: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
 }

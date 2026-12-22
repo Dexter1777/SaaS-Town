@@ -1,15 +1,27 @@
 import { BLOCK0_LAYOUT, STREET_ROOM_ID, TILE_SIZE } from '@saas-town/shared';
 import { useEffect, useRef } from 'react';
+import { AccountPrivacyModal } from './components/AccountPrivacyModal.js';
+import { AdminPanelModal } from './components/AdminPanelModal.js';
+import { AuthModal } from './components/AuthModal.js';
 import { ChatBar } from './components/ChatBar.js';
+import { CreateStoreModal } from './components/CreateStoreModal.js';
+import { FounderDashboardModal } from './components/FounderDashboardModal.js';
 import { GuestEntryModal } from './components/GuestEntryModal.js';
 import { PlayerActionMenu } from './components/PlayerActionMenu.js';
 import { StoreKioskModal } from './components/StoreKioskModal.js';
 import { AVATAR_SKIN_SHEETS } from './game/assets/assetManifest.js';
 import { createSaaSTownGame } from './game/config.js';
-import { fetchHealth } from './network/apiClient.js';
+import {
+  fetchAuthMe,
+  fetchFounderStores,
+  fetchHealth,
+  fetchTownState,
+} from './network/apiClient.js';
 import { socketClient } from './network/socketClient.js';
+import { PrivacyPage } from './pages/PrivacyPage.js';
 import { StorePublicPage } from './pages/StorePublicPage.js';
 import { StoresListPage } from './pages/StoresListPage.js';
+import { TermsPage } from './pages/TermsPage.js';
 import { navigate, useAppRoute } from './router.js';
 import { useHudStore } from './store/useHudStore.js';
 import { useSessionStore } from './store/useSessionStore.js';
@@ -29,7 +41,10 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
   const skin = useSessionStore((state) => state.skin);
   const totalOnline = useSessionStore((state) => state.totalOnline);
   const socketConnected = useSessionStore((state) => state.socketConnected);
+  const authUser = useSessionStore((state) => state.authUser);
+  const founderStoresCount = useSessionStore((state) => state.founderStoresCount);
   const openProfileModal = useSessionStore((state) => state.openProfileModal);
+  const openModal = useSessionStore((state) => state.openModal);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -37,13 +52,21 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       return;
     }
 
+    const matchedStore = initialStoreSlug
+      ? useSessionStore
+          .getState()
+          .townStores.find((s) => s.slug.toLowerCase() === initialStoreSlug.toLowerCase())
+      : undefined;
+
     const matchedLot = initialStoreSlug
       ? BLOCK0_LAYOUT.lots.find(
           (lot) => lot.storeSlug?.toLowerCase() === initialStoreSlug.toLowerCase(),
         )
       : undefined;
 
-    socketClient.connect(matchedLot?.lotIndex ?? null);
+    const initialLotIndex = matchedStore?.lotIndex ?? matchedLot?.lotIndex ?? null;
+
+    socketClient.connect(initialLotIndex);
     const { cleanup } = createSaaSTownGame(container, { initialStoreSlug });
 
     return () => {
@@ -65,6 +88,15 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
           return;
         }
         useHudStore.getState().setServerOffline();
+      });
+
+    fetchTownState(controller.signal)
+      .then((townState) => {
+        useSessionStore.getState().applyTownState(townState);
+        socketClient.notifyTownStoresChanged();
+      })
+      .catch(() => {
+        // Mantém fallback demo local
       });
 
     return () => {
@@ -122,8 +154,54 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
             ) : null}
           </div>
 
-          {/* Topo direito: Perfil clicável + Telemetria (oculta em < 640px) */}
-          <div className="pointer-events-auto flex items-center gap-2">
+          {/* Topo direito: Ações Founder/Auth + Perfil clicável + Telemetria (oculta em < 640px) */}
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => openModal('create_store')}
+              className="rounded-full border border-emerald-400/60 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 shadow-lg backdrop-blur-sm transition hover:bg-emerald-500/30 focus-visible:outline-2 focus-visible:outline-emerald-300"
+            >
+              + Cadastrar SaaS
+            </button>
+
+            {authUser && founderStoresCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => openModal('founder_dashboard')}
+                className="rounded-full border border-sky-400/60 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 shadow-lg backdrop-blur-sm transition hover:bg-sky-500/30"
+              >
+                Painel
+              </button>
+            ) : null}
+
+            {authUser?.role === 'admin' ? (
+              <button
+                type="button"
+                onClick={() => openModal('admin')}
+                className="rounded-full border border-amber-400/60 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition hover:bg-amber-500/30"
+              >
+                Admin
+              </button>
+            ) : null}
+
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => openModal('account')}
+                className="rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white"
+              >
+                Conta
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openModal('auth', { authMode: 'login' })}
+                className="rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white"
+              >
+                Entrar
+              </button>
+            )}
+
             <button
               type="button"
               onClick={openProfileModal}
@@ -134,7 +212,7 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
                 className="h-2.5 w-2.5 rounded-full border border-white/30"
                 style={{ backgroundColor: skinMeta.swatch }}
               />
-              <span className="max-w-[110px] truncate">{displayName}</span>
+              <span className="max-w-[90px] truncate">{displayName}</span>
             </button>
 
             <div className="hidden items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/80 px-3 py-1.5 font-mono text-xs text-slate-300 shadow-lg backdrop-blur-sm sm:flex">
@@ -172,12 +250,55 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       <GuestEntryModal />
       <PlayerActionMenu />
       <StoreKioskModal />
+      <AuthModal />
+      <AccountPrivacyModal />
+      <CreateStoreModal />
+      <FounderDashboardModal />
+      <AdminPanelModal />
     </main>
   );
 }
 
 export function App() {
   const route = useAppRoute();
+
+  // Bootstrap da sessão autenticada (cookie HttpOnly) uma única vez
+  useEffect(() => {
+    const controller = new AbortController();
+    useSessionStore.getState().setAuthLoading(true);
+
+    fetchAuthMe(controller.signal)
+      .then(async (user) => {
+        useSessionStore.getState().setAuthUser(user);
+        if (user) {
+          const stores = await fetchFounderStores(controller.signal).catch(() => []);
+          useSessionStore.getState().setFounderStoresCount(stores.length);
+        }
+      })
+      .catch(() => {
+        useSessionStore.getState().setAuthLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  if (route.kind === 'privacy') {
+    return <PrivacyPage />;
+  }
+
+  if (route.kind === 'terms') {
+    return <TermsPage />;
+  }
+
+  if (route.kind === 'verify_email') {
+    return <AuthModal standalone initialMode="verify_email" initialToken={route.token} />;
+  }
+
+  if (route.kind === 'reset_password') {
+    return <AuthModal standalone initialMode="reset_password" initialToken={route.token} />;
+  }
 
   if (route.kind === 'stores') {
     return <StoresListPage />;

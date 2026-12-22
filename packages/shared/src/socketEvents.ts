@@ -3,6 +3,7 @@ import type {
   ChatMessagePayload,
   Direction,
   PlayerSnapshot,
+  PublicStoreDetail,
   RoomId,
 } from './types.js';
 
@@ -152,6 +153,16 @@ export interface SafetyBlockUpdatedPayload {
   blockedActorKeys: string[];
 }
 
+export interface StoreEventPayload {
+  store: PublicStoreDetail;
+}
+
+export interface StoreRemovedPayload {
+  slug: string;
+  streetId: string;
+  lotIndex: number | null;
+}
+
 export interface ClientToServerEvents {
   'player:join': (payload: PlayerJoinPayload, ack?: (response: PlayerJoinAck) => void) => void;
   'player:move': (payload: PlayerMovePayload) => void;
@@ -182,4 +193,7 @@ export interface ServerToClientEvents {
   'chat:message': (message: ChatMessagePayload) => void;
   'chat:error': (payload: ChatErrorPayload) => void;
   'safety:block_updated': (payload: SafetyBlockUpdatedPayload) => void;
+  'store:created': (payload: StoreEventPayload) => void;
+  'store:updated': (payload: StoreEventPayload) => void;
+  'store:removed': (payload: StoreRemovedPayload) => void;
 }

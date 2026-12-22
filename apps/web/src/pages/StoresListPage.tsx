@@ -1,4 +1,5 @@
 import {
+  isStoreRecentlyApproved,
   type PublicStoreSummary,
   STREET_1_ID,
   STREET_1_NAME,
@@ -141,67 +142,109 @@ export function StoresListPage({ initialStores }: StoresListPageProps) {
             </div>
           ) : (
             <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {filteredStores.map((store) => (
-                <li
-                  key={store.slug}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-md transition hover:border-slate-600"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-3 w-3 rounded-full"
-                          style={{ backgroundColor: store.accentColor }}
-                        />
-                        <h2 className="text-base font-bold text-white">{store.name}</h2>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {store.isDemo ? (
-                          <span className="rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
-                            Loja demonstração
+              {filteredStores.map((store) => {
+                const isNew =
+                  !store.isDemo &&
+                  (Boolean(store.isNew) || isStoreRecentlyApproved(store.approvedAt ?? null));
+                return (
+                  <li
+                    key={store.slug}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-md transition hover:border-slate-600"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {store.logoUrl ? (
+                            <img
+                              src={store.logoUrl}
+                              alt={`Logo ${store.name}`}
+                              className="h-7 w-7 rounded-md border border-slate-700 bg-slate-950 object-contain"
+                            />
+                          ) : (
+                            <span
+                              className="h-3 w-3 rounded-full"
+                              style={{ backgroundColor: store.accentColor }}
+                            />
+                          )}
+                          <h2 className="text-base font-bold text-white">{store.name}</h2>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {store.isDemo ? (
+                            <span className="rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                              Loja demonstração
+                            </span>
+                          ) : null}
+                          {isNew ? (
+                            <span className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                              Recém-inaugurado
+                            </span>
+                          ) : null}
+                          <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-[11px] text-slate-300">
+                            {store.streetName}
                           </span>
+                        </div>
+                      </div>
+
+                      <p className="mt-2 text-sm font-medium text-slate-200">{store.tagline}</p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                        {store.description}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+                      <span className="text-xs text-slate-400">{store.category}</span>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={`/loja/${encodeURIComponent(store.slug)}`}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            navigate(`/loja/${encodeURIComponent(store.slug)}`);
+                          }}
+                          className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-sky-400 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
+                        >
+                          Ver detalhes
+                        </a>
+                        {store.streetId === STREET_1_ID ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/?loja=${encodeURIComponent(store.slug)}`)}
+                            className="rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 focus-visible:outline-2 focus-visible:outline-sky-300"
+                          >
+                            Ir na cidade
+                          </button>
                         ) : null}
-                        <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-[11px] text-slate-300">
-                          {store.streetName}
-                        </span>
                       </div>
                     </div>
-
-                    <p className="mt-2 text-sm font-medium text-slate-200">{store.tagline}</p>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                      {store.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
-                    <span className="text-xs text-slate-400">{store.category}</span>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`/loja/${encodeURIComponent(store.slug)}`}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          navigate(`/loja/${encodeURIComponent(store.slug)}`);
-                        }}
-                        className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-sky-400 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-                      >
-                        Ver detalhes
-                      </a>
-                      {store.streetId === STREET_1_ID ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/?loja=${encodeURIComponent(store.slug)}`)}
-                          className="rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 focus-visible:outline-2 focus-visible:outline-sky-300"
-                        >
-                          Ir na cidade
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
+
+        <footer className="mt-10 flex items-center justify-center gap-4 text-xs text-slate-400">
+          <a
+            href="/privacidade"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/privacidade');
+            }}
+            className="underline hover:text-slate-200"
+          >
+            Política de Privacidade
+          </a>
+          <span>·</span>
+          <a
+            href="/termos"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/termos');
+            }}
+            className="underline hover:text-slate-200"
+          >
+            Termos de Uso
+          </a>
+        </footer>
       </main>
     </div>
   );

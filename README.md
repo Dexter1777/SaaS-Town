@@ -2,12 +2,12 @@
 
 Cidade 2D em pixel art urbano 3/4 (tiles `16×16`) onde visitantes caminham em tempo real, conversam, entram em lojas de produtos SaaS e, com consentimento explícito, falam por voz.
 
-## Status Atual — Fase 1 (Cidade básica)
+## Status Atual — Fase 2 concluída (Founders)
 
 - Monorepo TypeScript (`strict: true`) com npm workspaces:
-  - `packages/shared`: constantes, tipos, layouts/colisões da Rua 1 (`Vendas & Marketing`, 6 lotes) e do interior da loja `FlowCRM` (`30×20` tiles), `SpatialGrid`, contratos Socket.IO e seeds de demonstração em pt-BR.
-  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com API pública de lojas, Open Graph escapado contra XSS em `GET /loja/:slug`, bloqueios bidirecionais (`user_blocks`), denúncias (`reports`) e servidor autoritativo de movimento/chat.
-  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, interior jogável da `FlowCRM` e páginas acessíveis `/lojas` e `/loja/:slug`).
+  - `packages/shared`: constantes, tipos, layouts/colisões da Rua 1 (`Vendas & Marketing`, 6 lotes) e interiores dinâmicos (`30×20` tiles), `SpatialGrid`, contratos Socket.IO, tipos de autenticação/LGPD e tipos do painel founder/admin.
+  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com auth autocontida (`scrypt` + cookie `HttpOnly` + e-mail `nodemailer`/console), upload seguro de logo PNG/WEBP via `sharp`, fila de aprovação admin, `pending_changes`, perguntas/leads privados, cupons protegidos, métricas deduplicadas, exportação/exclusão LGPD e Open Graph escapado contra XSS em `GET /loja/:slug`.
+  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, interiores dinâmicos, cadastro/painel do founder, painel admin, `/lojas`, `/loja/:slug`, `/privacidade` e `/termos`).
 
 As fontes de verdade ficam em `docs/design-v2.pdf`, `docs/conceitos/` e `docs/decisoes.md`.
 
@@ -48,6 +48,20 @@ npm run lint        # Verificação Biome (lint + formatação)
 npm test            # Testes Vitest em todos os workspaces
 npm run build       # Build completo (shared -> server -> web)
 ```
+
+## Guia de Teste Manual — Fase 2 (Founders)
+
+1. Configure `ADMIN_EMAIL` e `ADMIN_PASSWORD` (mín. 8 chars) no seu `.env` local (nunca commite `.env`).
+2. Execute `npm run dev` e abra `http://localhost:5173`.
+3. **Conta + verificação de e-mail:** clique em **Entrar** → **Criar conta**, aceite os Termos e Privacidade (`v1.0-2026-12`) e copie o link/token de verificação impresso no terminal do servidor (`[email:dev]`). Abra o link `/verificar-email?token=...` (ou cole o token no modal).
+4. **Cadastrar SaaS + segurança de upload (Regra 6):** clique em **+ Cadastrar SaaS** (ou num lote livre `Lote Livre +`), preencha os dados, informe um cupom exclusivo e tente primeiro enviar um arquivo `.svg` (mesmo renomeado para `.png`) para confirmar a rejeição (`400`). Em seguida envie um PNG ou WEBP válido (`<= 512 KB`), que será reprocessado para WebP `256×256` sem metadados EXIF.
+5. **Aprovação administrativa:** entre com `ADMIN_EMAIL`/`ADMIN_PASSWORD`, abra **Admin** no HUD e aprove a loja pendente. Confirme que ela aparece em tempo real na Rua 1 com o selo **Recém-inaugurado** e interior próprio acessível pela porta. Teste também editar o **nome** da loja aprovada para verificar que vai para `pending_changes` mantendo o nome antigo no ar até nova aprovação.
+6. **Lead privado, Q&A, cupom e métricas (2ª aba):** abra uma segunda aba com outra conta, entre na loja real recém-aprovada e teste:
+   - Enviar **pergunta pública** → responder no **Painel do Founder** → confirmar exibição pública.
+   - Enviar **lead privado** (checkbox obrigatório de compartilhamento de e-mail) → confirmar recebimento no painel/console sem aparecer em `GET /api/stores/:id/questions`.
+   - Clicar em **Resgatar cupom** (confirme que o código só é revelado após o clique autenticado) e **Recomendar** / **Favoritar**.
+   - Conferir aba **Métricas** (`7d` / `30d` / `Total`) e **taxa visita → lead (%)** com deduplicação de `10 min`.
+7. **Privacidade e LGPD:** visite `/privacidade` e `/termos`, abra **Conta** → **Exportar meus dados (JSON)** e, em uma conta de teste, **Excluir minha conta** confirmando revogação de sessão e liberação automática do lote na Rua 1.
 
 ## Guia de Teste Manual — Fase 1
 

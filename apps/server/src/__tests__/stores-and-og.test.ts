@@ -81,6 +81,7 @@ describe('stores REST API, Open Graph, and Phase 0->1 migration', () => {
     const storeRepo = createSqliteStoreRepository(client.db);
 
     const app = await buildApp({
+      databasePath: ':memory:',
       storeRepo,
       safetyRepo: {
         createBlock: async () => {},
@@ -90,6 +91,7 @@ describe('stores REST API, Open Graph, and Phase 0->1 migration', () => {
         isBlockedBetween: async () => false,
         createReport: async () => ({ id: 'r1', createdAt: new Date().toISOString() }),
         listReports: async () => [],
+        updateReportStatus: async () => null,
       },
       logger: false,
       enableRealtime: false,

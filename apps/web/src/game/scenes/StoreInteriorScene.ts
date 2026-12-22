@@ -1,16 +1,24 @@
 import {
   BLOCK0_LAYOUT,
   FLOWCRM_INTERIOR_LAYOUT,
+  getStoreInteriorLayout,
   type InteriorHotspot,
   PHASE1_INTERIOR_STORE_SLUG,
   type PlayerSnapshot,
   type Point,
+  type PublicStoreDetail,
   type Rect,
   rectsOverlap,
+  type StoreInteriorLayout,
   storeRoomId,
   TILE_SIZE,
 } from '@saas-town/shared';
 import Phaser from 'phaser';
+import {
+  buildDemoFallbackStores,
+  fetchPublicStoreBySlug,
+  recordStoreAnalytics,
+} from '../../network/apiClient.js';
 import { socketClient } from '../../network/socketClient.js';
 import { useChatStore } from '../../store/useChatStore.js';
 import { type NearbyAction, useHudStore } from '../../store/useHudStore.js';
@@ -28,6 +36,7 @@ import {
   computeYSortDepth,
   DEPTH_DECAL,
   DEPTH_GROUND,
+  hexColorToNumber,
 } from '../map/renderMath.js';
 import type { SaaSTownDebugSnapshot } from './StreetProtoScene.js';
 
@@ -44,10 +53,9 @@ function setTile(grid: number[][], col: number, row: number, index: number): voi
   line[col] = index;
 }
 
-function buildFlowCrmInteriorTileData(): number[][] {
-  const { widthTiles, heightTiles, officeRect, showroomRect, exitRect } = FLOWCRM_INTERIOR_LAYOUT;
+function buildInteriorTileData(layout: StoreInteriorLayout): number[][] {
+  const { widthTiles, heightTiles, officeRect, showroomRect, exitRect } = layout;
 
-  // Base: paredes externas
   const grid: number[][] = Array.from({ length: heightTiles }, (_, row) =>
     Array.from({ length: widthTiles }, () =>
       row === 0 ? INTERIOR_TILE_INDICES.interior_wall : INTERIOR_TILE_INDICES.interior_wall_base,
@@ -70,8 +78,8 @@ function buildFlowCrmInteriorTileData(): number[][] {
     }
   }
 
-  // Faixa da divisória de vidro (y: 112..128 => row 7) — madeira no piso sob o vidro e vão central
-  const partitionRow = Math.floor(FLOWCRM_INTERIOR_LAYOUT.partitionY / TILE_SIZE);
+  // Faixa da divisória de vidro (y: 112..128 => row 7)
+  const partitionRow = Math.floor(layout.partitionY / TILE_SIZE);
   for (let col = officeStartCol; col < officeEndCol; col += 1) {
     setTile(grid, col, partitionRow, INTERIOR_TILE_INDICES.interior_wood);
   }
@@ -92,7 +100,7 @@ function buildFlowCrmInteriorTileData(): number[][] {
     }
   }
 
-  // Fachada frontal de vidro (última linha, row 19) com tapete de saída no centro
+  // Fachada frontal de vidro (última linha) com tapete de saída no centro
   const frontRow = heightTiles - 1;
   for (let col = 0; col < widthTiles; col += 1) {
     setTile(grid, col, frontRow, INTERIOR_TILE_INDICES.front_glass_window);
@@ -112,6 +120,8 @@ function buildFlowCrmInteriorTileData(): number[][] {
 
 export class StoreInteriorScene extends Phaser.Scene {
   private storeSlug = PHASE1_INTERIOR_STORE_SLUG;
+  private storeDetail: PublicStoreDetail | null = null;
+  private layout: StoreInteriorLayout = FLOWCRM_INTERIOR_LAYOUT;
   private roomId = storeRoomId(PHASE1_INTERIOR_STORE_SLUG);
   private player: PlayerAvatar | null = null;
   private readonly remoteAvatars = new Map<string, RemoteAvatar>();
@@ -132,7 +142,9 @@ export class StoreInteriorScene extends Phaser.Scene {
   public init(data?: StoreInteriorInitData): void {
     this.initData = data ?? {};
     this.storeSlug = data?.storeSlug ?? PHASE1_INTERIOR_STORE_SLUG;
+    this.layout = getStoreInteriorLayout(this.storeSlug) ?? FLOWCRM_INTERIOR_LAYOUT;
     this.roomId = storeRoomId(this.storeSlug);
+    this.storeDetail = this.resolveCachedStore(this.storeSlug);
     this.isTransitioning = false;
     this.hasSteppedAwayFromExit = false;
   }
@@ -143,16 +155,18 @@ export class StoreInteriorScene extends Phaser.Scene {
     this.lastNearbyLabel = null;
     this.lastNearbyActionKey = null;
 
+    useSessionStore.getState().setActiveStoreSlug(this.storeSlug);
+
     this.buildInteriorTilemap();
     this.renderInteriorProps();
 
-    const spawn = this.initData.spawn ?? FLOWCRM_INTERIOR_LAYOUT.spawn;
+    const spawn = this.initData.spawn ?? this.layout.spawn;
     const session = useSessionStore.getState();
-    const solidRects = FLOWCRM_INTERIOR_LAYOUT.colliders.map((c) => c.rect);
+    const solidRects = this.layout.colliders.map((c) => c.rect);
 
     this.player = new PlayerAvatar(this, spawn.x, spawn.y, solidRects, {
       skin: session.skin,
-      worldBounds: FLOWCRM_INTERIOR_LAYOUT.worldBounds,
+      worldBounds: this.layout.worldBounds,
       onMoveEmit: (move) => {
         socketClient.emitMove(move);
       },
@@ -166,6 +180,7 @@ export class StoreInteriorScene extends Phaser.Scene {
     this.setupCameraAndResponsiveZoom();
     this.setupRealtimeAndSessionBridge();
     this.syncTelemetry(true);
+    void this.recordVisitAnalytics();
   }
 
   public override update(_time: number, delta: number): void {
@@ -182,11 +197,11 @@ export class StoreInteriorScene extends Phaser.Scene {
     const pos = this.player.getWorldPosition();
 
     // Detecta saída automática ao pisar no tapete de saída (após o avatar se mover dentro da loja)
-    const exitZone: Rect = FLOWCRM_INTERIOR_LAYOUT.exitRect;
+    const exitZone: Rect = this.layout.exitRect;
     const footBox: Rect = { x: pos.x - 4, y: pos.y - 4, width: 8, height: 8 };
     const onExitMat = rectsOverlap(footBox, exitZone);
 
-    if (!onExitMat && pos.y < FLOWCRM_INTERIOR_LAYOUT.spawn.y - 6) {
+    if (!onExitMat && pos.y < this.layout.spawn.y - 6) {
       this.hasSteppedAwayFromExit = true;
     }
     if (onExitMat && this.hasSteppedAwayFromExit && pos.y >= 302) {
@@ -206,8 +221,11 @@ export class StoreInteriorScene extends Phaser.Scene {
       this.activateHotspot(nearestHotspot);
     }
 
+    const storeName = this.getStoreName();
     const nextAction = this.toNearbyAction(nearestHotspot);
-    const nextLabel = nearestHotspot ? `FlowCRM · ${nearestHotspot.label}` : 'FlowCRM · Showroom';
+    const nextLabel = nearestHotspot
+      ? `${storeName} · ${nearestHotspot.label}`
+      : `${storeName} · Showroom`;
     const nextActionKey = nextAction ? `${nextAction.kind}:${nextAction.label}` : null;
     const changed =
       nextLabel !== this.lastNearbyLabel || nextActionKey !== this.lastNearbyActionKey;
@@ -223,8 +241,48 @@ export class StoreInteriorScene extends Phaser.Scene {
     }
   }
 
+  private resolveCachedStore(slug: string): PublicStoreDetail | null {
+    const fromTown = useSessionStore
+      .getState()
+      .townStores.find((s) => s.slug.toLowerCase() === slug.toLowerCase());
+    if (fromTown) {
+      return fromTown;
+    }
+    return (
+      buildDemoFallbackStores().find((s) => s.slug.toLowerCase() === slug.toLowerCase()) ?? null
+    );
+  }
+
+  private getStoreName(): string {
+    return this.storeDetail?.name ?? this.storeSlug;
+  }
+
+  private getStoreAccentColor(): number {
+    return hexColorToNumber(this.storeDetail?.accentColor ?? '#3b82f6');
+  }
+
+  private async recordVisitAnalytics(): Promise<void> {
+    const actorKey = useSessionStore.getState().actorKey;
+    if (this.storeDetail?.id) {
+      await recordStoreAnalytics(this.storeDetail.id, 'visit', actorKey);
+      return;
+    }
+
+    try {
+      const fetched = await fetchPublicStoreBySlug(this.storeSlug);
+      if (fetched) {
+        this.storeDetail = fetched;
+        if (fetched.id) {
+          await recordStoreAnalytics(fetched.id, 'visit', actorKey);
+        }
+      }
+    } catch {
+      // Silencioso se offline
+    }
+  }
+
   private buildInteriorTilemap(): void {
-    const tileData = buildFlowCrmInteriorTileData();
+    const tileData = buildInteriorTileData(this.layout);
     const map = this.make.tilemap({
       data: tileData,
       tileWidth: TILE_SIZE,
@@ -246,7 +304,7 @@ export class StoreInteriorScene extends Phaser.Scene {
 
     const layer = map.createLayer(0, tileset, 0, 0);
     if (!layer) {
-      throw new Error('Falha ao criar camada de solo do interior da FlowCRM.');
+      throw new Error('Falha ao criar camada de solo do interior da loja.');
     }
 
     layer.setDepth(DEPTH_GROUND);
@@ -254,13 +312,17 @@ export class StoreInteriorScene extends Phaser.Scene {
   }
 
   private renderInteriorProps(): void {
-    // Placa sutil de zona "Escritório" e "Showroom" no chão/parede
-    this.renderZoneSign(68, 28, 'ESCRITÓRIO', 0x3b82f6);
-    this.renderZoneSign(404, 138, 'SHOWROOM', 0x38bdf8);
+    const accent = this.getStoreAccentColor();
+    const storeName = this.getStoreName().toUpperCase();
+    const shortHeader = storeName.length > 14 ? `${storeName.slice(0, 13)}…` : storeName;
+
+    // Placas sutis de zona com cor da marca da loja atual
+    this.renderZoneSign(68, 28, 'ESCRITÓRIO', accent);
+    this.renderZoneSign(398, 138, `${shortHeader}`, accent);
 
     // Divisória de vidro entre Showroom e Escritório (passagem central x: 208..272 aberta!)
     const partitionEntry = getAssetEntry('glass_partition');
-    const partitionY = FLOWCRM_INTERIOR_LAYOUT.partitionY + 16; // base em y=128
+    const partitionY = this.layout.partitionY + 16; // base em y=128
     const partitionDepth = computeYSortDepth(partitionY);
 
     for (let x = 16; x < 208; x += 32) {
@@ -279,18 +341,18 @@ export class StoreInteriorScene extends Phaser.Scene {
     }
 
     // Escritório: mesa de reunião central + escrivaninha do founder
-    this.placeInteriorProp('office_table', 240, 88, 'office_table', 'Mesa de Reunião');
-    this.placeInteriorProp('office_desk', 376, 64, null, null);
+    this.placeInteriorProp('office_table', 240, 88, 'office_table', 'Mesa de Reunião', accent);
+    this.placeInteriorProp('office_desk', 376, 64, null, null, accent);
 
     // Showroom: mural "O que agrega", sofá/lounge, 3 totens de demo e balcão 24/7
-    this.placeInteriorProp('feature_board', 80, 150, 'feature_board', 'O que agrega');
-    this.placeInteriorProp('lounge_sofa', 48, 288, null, null);
+    this.placeInteriorProp('feature_board', 80, 150, 'feature_board', 'O que agrega', accent);
+    this.placeInteriorProp('lounge_sofa', 48, 288, null, null, accent);
 
-    this.placeInteriorProp('demo_kiosk', 168, 224, 'kiosk_demo', 'E · Ver Demo');
-    this.placeInteriorProp('demo_kiosk', 240, 224, 'kiosk_value', 'E · Recursos');
-    this.placeInteriorProp('demo_kiosk', 312, 224, 'kiosk_coupon', 'E · Benefício');
+    this.placeInteriorProp('demo_kiosk', 168, 224, 'kiosk_demo', 'E · Ver Demo', accent);
+    this.placeInteriorProp('demo_kiosk', 240, 224, 'kiosk_value', 'E · Recursos', accent);
+    this.placeInteriorProp('demo_kiosk', 312, 224, 'kiosk_coupon', 'E · Benefício', accent);
 
-    this.placeInteriorProp('reception_desk', 396, 192, 'reception', 'Balcão 24/7');
+    this.placeInteriorProp('reception_desk', 396, 192, 'reception', 'Balcão 24/7', accent);
 
     // Indicação limpa de saída no tapete frontal
     const exitBg = this.add.graphics();
@@ -310,19 +372,21 @@ export class StoreInteriorScene extends Phaser.Scene {
   }
 
   private renderZoneSign(x: number, y: number, text: string, accent: number): void {
+    const width = Math.max(72, Math.round(text.length * 4.8 + 14));
+    const half = Math.round(width / 2);
     const bg = this.add.graphics();
     bg.setDepth(DEPTH_DECAL + 2);
-    bg.fillStyle(0x0f172a, 0.78);
-    bg.fillRoundedRect(x - 36, y - 6, 72, 12, 3);
-    bg.lineStyle(1, accent, 0.7);
-    bg.strokeRoundedRect(x - 35.5, y - 5.5, 71, 11, 3);
+    bg.fillStyle(0x0f172a, 0.82);
+    bg.fillRoundedRect(x - half, y - 6, width, 12, 3);
+    bg.lineStyle(1, accent, 0.85);
+    bg.strokeRoundedRect(x - half + 0.5, y - 5.5, width - 1, 11, 3);
 
     this.add
       .text(x, y, text, {
         fontFamily: 'monospace',
         fontSize: '6px',
         fontStyle: 'bold',
-        color: '#cbd5e1',
+        color: '#f1f5f9',
         resolution: 4,
       })
       .setOrigin(0.5, 0.5)
@@ -341,6 +405,7 @@ export class StoreInteriorScene extends Phaser.Scene {
     footY: number,
     hotspotKind: InteriorHotspot['kind'] | null,
     labelText: string | null,
+    accent: number,
   ): void {
     const entry = getAssetEntry(assetId);
     const depth = computeYSortDepth(footY);
@@ -375,7 +440,7 @@ export class StoreInteriorScene extends Phaser.Scene {
       bg.setDepth(depth + 2);
       bg.fillStyle(0x0f172a, 0.88);
       bg.fillRoundedRect(Math.round(x - pillWidth / 2), textY - 6, pillWidth, 12, 3);
-      bg.lineStyle(1, 0x3b82f6, 0.85);
+      bg.lineStyle(1, accent, 0.85);
       bg.strokeRoundedRect(Math.round(x - pillWidth / 2) + 0.5, textY - 5.5, pillWidth - 1, 11, 3);
 
       this.add
@@ -409,12 +474,7 @@ export class StoreInteriorScene extends Phaser.Scene {
 
   private setupCameraAndResponsiveZoom(): void {
     const cam = this.cameras.main;
-    cam.setBounds(
-      0,
-      0,
-      FLOWCRM_INTERIOR_LAYOUT.worldBounds.width,
-      FLOWCRM_INTERIOR_LAYOUT.worldBounds.height,
-    );
+    cam.setBounds(0, 0, this.layout.worldBounds.width, this.layout.worldBounds.height);
 
     if (this.player) {
       cam.startFollow(this.player, true, 0.14, 0.14);
@@ -555,7 +615,7 @@ export class StoreInteriorScene extends Phaser.Scene {
     let closest: InteriorHotspot | null = null;
     let closestDist = Number.POSITIVE_INFINITY;
 
-    for (const hotspot of FLOWCRM_INTERIOR_LAYOUT.hotspots) {
+    for (const hotspot of this.layout.hotspots) {
       const dist = Math.hypot(pos.x - hotspot.interactX, pos.y - hotspot.interactY);
       const radius = hotspot.kind === 'exit' ? 28 : 42;
       if (dist <= radius && dist < closestDist) {
@@ -592,13 +652,21 @@ export class StoreInteriorScene extends Phaser.Scene {
     }
     this.isTransitioning = true;
     useChatStore.getState().closeKiosk();
+    useSessionStore.getState().setActiveStoreSlug(null);
 
     const ack = await socketClient.exitStore();
-    const flowLot = BLOCK0_LAYOUT.lots.find((l) => l.storeSlug === this.storeSlug);
-    const fallbackSpawn: Point = flowLot?.doorRect
+    const storeLotIndex = this.storeDetail?.lotIndex;
+    const matchedLot =
+      typeof storeLotIndex === 'number'
+        ? BLOCK0_LAYOUT.lots.find((l) => l.lotIndex === storeLotIndex)
+        : BLOCK0_LAYOUT.lots.find((l) => l.storeSlug === this.storeSlug);
+
+    const fallbackSpawn: Point = matchedLot
       ? {
-          x: Math.round(flowLot.doorRect.x + flowLot.doorRect.width / 2),
-          y: flowLot.bounds.y + flowLot.bounds.height + 12,
+          x: matchedLot.doorRect
+            ? Math.round(matchedLot.doorRect.x + matchedLot.doorRect.width / 2)
+            : Math.round(matchedLot.bounds.x + matchedLot.bounds.width / 2),
+          y: matchedLot.bounds.y + matchedLot.bounds.height + 12,
         }
       : { ...BLOCK0_LAYOUT.spawn };
 
@@ -610,7 +678,7 @@ export class StoreInteriorScene extends Phaser.Scene {
     nearbyLabel: string | null,
     nearbyAction: NearbyAction | null,
   ): SaaSTownDebugSnapshot {
-    const pos = this.player ? this.player.getWorldPosition() : { ...FLOWCRM_INTERIOR_LAYOUT.spawn };
+    const pos = this.player ? this.player.getWorldPosition() : { ...this.layout.spawn };
     const direction = this.player ? this.player.getDirection() : 'down';
     const fps = Math.max(0, Math.round(this.game.loop.actualFps));
 
@@ -636,14 +704,15 @@ export class StoreInteriorScene extends Phaser.Scene {
     precomputedLabel?: string | null,
     precomputedAction?: NearbyAction | null,
   ): void {
-    const pos = this.player ? this.player.getWorldPosition() : { ...FLOWCRM_INTERIOR_LAYOUT.spawn };
+    const pos = this.player ? this.player.getWorldPosition() : { ...this.layout.spawn };
     let label: string | null;
     let action: NearbyAction | null;
+    const storeName = this.getStoreName();
 
     if (forceLookup) {
       const hotspot = this.findNearestHotspot(pos);
       this.currentHotspot = hotspot;
-      label = hotspot ? `FlowCRM · ${hotspot.label}` : 'FlowCRM · Showroom';
+      label = hotspot ? `${storeName} · ${hotspot.label}` : `${storeName} · Showroom`;
       action = this.toNearbyAction(hotspot);
     } else {
       label = precomputedLabel ?? this.lastNearbyLabel;

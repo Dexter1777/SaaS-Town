@@ -3,15 +3,36 @@ import { useEffect, useState } from 'react';
 export type AppRoute =
   | { kind: 'city'; initialStoreSlug: string | null }
   | { kind: 'stores' }
-  | { kind: 'store'; slug: string };
+  | { kind: 'store'; slug: string }
+  | { kind: 'privacy' }
+  | { kind: 'terms' }
+  | { kind: 'verify_email'; token: string | null }
+  | { kind: 'reset_password'; token: string | null };
 
 const NAVIGATE_EVENT = 'saastown:navigate';
 
 export function parseLocation(pathname: string, search: string): AppRoute {
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
 
   if (normalizedPath === '/lojas') {
     return { kind: 'stores' };
+  }
+
+  if (normalizedPath === '/privacidade') {
+    return { kind: 'privacy' };
+  }
+
+  if (normalizedPath === '/termos') {
+    return { kind: 'terms' };
+  }
+
+  if (normalizedPath === '/verificar-email') {
+    return { kind: 'verify_email', token: params.get('token')?.trim() || null };
+  }
+
+  if (normalizedPath === '/redefinir-senha') {
+    return { kind: 'reset_password', token: params.get('token')?.trim() || null };
   }
 
   const storeMatch = /^\/loja\/([^/]+)$/.exec(normalizedPath);
@@ -23,7 +44,6 @@ export function parseLocation(pathname: string, search: string): AppRoute {
     }
   }
 
-  const params = new URLSearchParams(search);
   const initialStoreSlug = params.get('loja')?.trim() || null;
   return { kind: 'city', initialStoreSlug };
 }

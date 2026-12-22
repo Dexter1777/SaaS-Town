@@ -29,6 +29,7 @@ import {
   type PlayerUpdateProfilePayload,
   type Point,
   type PositionCorrectionReason,
+  type PublicStoreDetail,
   type RoomId,
   type RoomOnlineCountPayload,
   type RoomTransitionAck,
@@ -37,6 +38,7 @@ import {
   type ServerToClientEvents,
   type SocketActionAck,
   STREET_ROOM_ID,
+  type StoreRemovedPayload,
   sanitizeDisplayName,
   storeRoomId,
 } from '@saas-town/shared';
@@ -688,6 +690,9 @@ export interface RealtimeController {
   io: Server<ClientToServerEvents, ServerToClientEvents>;
   registry: PlayerRegistry;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
+  emitStoreCreated: (store: PublicStoreDetail) => void;
+  emitStoreUpdated: (store: PublicStoreDetail) => void;
+  emitStoreRemoved: (payload: StoreRemovedPayload) => void;
   close: () => Promise<void>;
 }
 
@@ -778,6 +783,15 @@ export function attachSocketServer(
     io,
     registry: handlers.registry,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
+    emitStoreCreated: (store) => {
+      io.emit('store:created', { store });
+    },
+    emitStoreUpdated: (store) => {
+      io.emit('store:updated', { store });
+    },
+    emitStoreRemoved: (payload) => {
+      io.emit('store:removed', payload);
+    },
     close,
   };
 }

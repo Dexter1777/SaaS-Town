@@ -1,13 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /**
- * Tabela `saas_stores` modelada em SQLite (Fases 0-1) com colunas compativeis
+ * Tabela `saas_stores` modelada em SQLite (Fases 0-2) com colunas compativeis
  * com migracao direta para PostgreSQL nas fases seguintes.
- * Nenhum campo sensivel (`coupon_code`, e-mails, leads) e armazenado/exposto em rotas publicas.
+ * `coupon_code` NUNCA e selecionado ou exposto em DTOs/rotas publicas (Regra 3).
  */
 export const saasStores = sqliteTable('saas_stores', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  ownerId: text('owner_id'),
   slug: text('slug').notNull().unique(),
   name: text('name').notNull(),
   tagline: text('tagline').notNull(),
@@ -20,15 +21,120 @@ export const saasStores = sqliteTable('saas_stores', {
   websiteUrl: text('website_url').notNull(),
   demoUrl: text('demo_url'),
   accentColor: text('accent_color').notNull(),
-  isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false),
+  logoUrl: text('logo_url'),
+  outdoorTagline: text('outdoor_tagline'),
+  profileTagsJson: text('profile_tags_json').notNull().default('[]'),
+  couponCode: text('coupon_code'),
   couponDescription: text('coupon_description'),
+  isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false),
   hasInterior: integer('has_interior', { mode: 'boolean' }).notNull().default(false),
+  pendingChangesJson: text('pending_changes_json'),
   status: text('status').notNull().default('approved'),
+  approvedAt: text('approved_at'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 export type SaasStoreRow = typeof saasStores.$inferSelect;
 export type NewSaasStoreRow = typeof saasStores.$inferInsert;
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  emailVerifiedAt: text('email_verified_at'),
+  passwordHash: text('password_hash').notNull(),
+  displayName: text('display_name').notNull(),
+  role: text('role').notNull().default('member'),
+  status: text('status').notNull().default('active'),
+  maxStoresLimit: integer('max_stores_limit').notNull().default(2),
+  skin: text('skin').notNull().default('indigo'),
+  intentTag: text('intent_tag').notNull().default('Visitante'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export type UserRow = typeof users.$inferSelect;
+
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const emailTokens = sqliteTable('email_tokens', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  purpose: text('purpose').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  usedAt: text('used_at'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const consents = sqliteTable('consents', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  type: text('type').notNull(),
+  version: text('version').notNull(),
+  acceptedAt: text('accepted_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const storeQuestionsLeads = sqliteTable('store_questions_leads', {
+  id: text('id').primaryKey(),
+  storeId: integer('store_id').notNull(),
+  authorId: text('author_id').notNull(),
+  kind: text('kind').notNull(),
+  message: text('message').notNull(),
+  shareEmail: integer('share_email', { mode: 'boolean' }).notNull().default(false),
+  contactEmail: text('contact_email'),
+  answer: text('answer'),
+  status: text('status').notNull().default('open'),
+  isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  answeredAt: text('answered_at'),
+});
+
+export const storeRecommendations = sqliteTable(
+  'store_recommendations',
+  {
+    id: text('id').primaryKey(),
+    storeId: integer('store_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [uniqueIndex('idx_store_rec_unique').on(table.storeId, table.userId)],
+);
+
+export const storeFavorites = sqliteTable(
+  'store_favorites',
+  {
+    id: text('id').primaryKey(),
+    storeId: integer('store_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [uniqueIndex('idx_store_fav_unique').on(table.storeId, table.userId)],
+);
+
+export const couponClaims = sqliteTable(
+  'coupon_claims',
+  {
+    id: text('id').primaryKey(),
+    storeId: integer('store_id').notNull(),
+    userId: text('user_id').notNull(),
+    claimedAt: text('claimed_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [uniqueIndex('idx_coupon_claim_unique').on(table.storeId, table.userId)],
+);
+
+export const storeAnalyticsEvents = sqliteTable('store_analytics_events', {
+  id: text('id').primaryKey(),
+  storeId: integer('store_id').notNull(),
+  actorKey: text('actor_key').notNull(),
+  eventType: text('event_type').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const userBlocks = sqliteTable(
   'user_blocks',
@@ -58,6 +164,7 @@ export type ReportRow = typeof reports.$inferSelect;
 export const CREATE_SAAS_STORES_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS saas_stores (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id TEXT,
     slug TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     tagline TEXT NOT NULL,
@@ -70,10 +177,112 @@ export const CREATE_SAAS_STORES_TABLE_SQL = `
     website_url TEXT NOT NULL,
     demo_url TEXT,
     accent_color TEXT NOT NULL,
-    is_demo INTEGER NOT NULL DEFAULT 0,
+    logo_url TEXT,
+    outdoor_tagline TEXT,
+    profile_tags_json TEXT NOT NULL DEFAULT '[]',
+    coupon_code TEXT,
     coupon_description TEXT,
+    is_demo INTEGER NOT NULL DEFAULT 0,
     has_interior INTEGER NOT NULL DEFAULT 0,
+    pending_changes_json TEXT,
     status TEXT NOT NULL DEFAULT 'approved',
+    approved_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`;
+
+export const CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL = `
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_saas_stores_active_lot
+  ON saas_stores(street_id, lot_index)
+  WHERE status != 'inactive' AND lot_index IS NOT NULL;
+`;
+
+export const CREATE_PHASE2_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email_verified_at TEXT,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'active',
+    max_stores_limit INTEGER NOT NULL DEFAULT 2,
+    skin TEXT NOT NULL DEFAULT 'indigo',
+    intent_tag TEXT NOT NULL DEFAULT 'Visitante',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS email_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS consents (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    version TEXT NOT NULL,
+    accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS store_questions_leads (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    author_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    share_email INTEGER NOT NULL DEFAULT 0,
+    contact_email TEXT,
+    answer TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    answered_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS store_recommendations (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(store_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS store_favorites (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(store_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS coupon_claims (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    claimed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(store_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS store_analytics_events (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    actor_key TEXT NOT NULL,
+    event_type TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `;

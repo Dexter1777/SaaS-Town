@@ -12,6 +12,10 @@ const storeSlugParamsSchema = z.object({
 });
 
 export function registerStoresRoutes(app: FastifyInstance, storeRepo: StoreRepository): void {
+  app.get('/api/town/state', async () => {
+    return storeRepo.getTownState();
+  });
+
   app.get('/api/stores', async (request, reply) => {
     const parsed = storesQuerySchema.safeParse(request.query);
     if (!parsed.success) {

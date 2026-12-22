@@ -13,8 +13,9 @@ export type ServerStatus = 'loading' | 'online' | 'offline';
 
 export interface NearbyAction {
   label: string;
-  kind: 'enter_store' | InteriorHotspotKind;
+  kind: 'enter_store' | 'claim_lot' | InteriorHotspotKind;
   storeSlug?: string;
+  lotIndex?: number;
 }
 
 export interface TelemetryUpdate {

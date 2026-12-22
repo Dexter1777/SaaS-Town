@@ -33,6 +33,7 @@ export interface SceneRealtimeHandlers {
   onChatMessage?: (message: ChatMessagePayload) => void;
   onTriggerNearbyAction?: () => void;
   onRequestExitStore?: () => void;
+  onTownStoresChanged?: () => void;
 }
 
 class SaaSTownSocketClient {
@@ -173,6 +174,22 @@ class SaaSTownSocketClient {
     socket.on('safety:block_updated', (payload) => {
       useSessionStore.getState().setBlockedRelatedKeys(payload.blockedActorKeys);
     });
+
+    // Fase 2: atualizações em tempo real de fachadas/lojas na Rua 1
+    socket.on('store:created', (payload) => {
+      useSessionStore.getState().upsertTownStore(payload.store);
+      this.handlers?.onTownStoresChanged?.();
+    });
+
+    socket.on('store:updated', (payload) => {
+      useSessionStore.getState().upsertTownStore(payload.store);
+      this.handlers?.onTownStoresChanged?.();
+    });
+
+    socket.on('store:removed', (payload) => {
+      useSessionStore.getState().removeTownStore(payload.slug, payload.lotIndex);
+      this.handlers?.onTownStoresChanged?.();
+    });
   }
 
   public disconnect(): void {
@@ -195,6 +212,10 @@ class SaaSTownSocketClient {
     if (this.handlers?.roomId === roomId) {
       this.handlers = null;
     }
+  }
+
+  public notifyTownStoresChanged(): void {
+    this.handlers?.onTownStoresChanged?.();
   }
 
   public emitMove(payload: PlayerMovePayload): void {

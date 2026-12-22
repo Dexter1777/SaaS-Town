@@ -154,6 +154,7 @@ export type ReportTargetType = 'chat_message' | 'user' | 'store';
  * Nunca expõem `couponCode`, `coupon_code`, leads ou e-mails.
  */
 export interface PublicStoreSummary {
+  id?: string;
   slug: string;
   name: string;
   tagline: string;
@@ -166,9 +167,15 @@ export interface PublicStoreSummary {
   websiteUrl: string;
   demoUrl: string | null;
   accentColor: string;
+  logoUrl?: string | null;
+  outdoorTagline?: string | null;
+  profileTags?: string[];
   isDemo: boolean;
   couponDescription: string | null;
   hasInterior: boolean;
+  approvedAt?: string | null;
+  isNew?: boolean;
+  recommendationsCount?: number;
 }
 
 export type PublicStoreDetail = PublicStoreSummary;
