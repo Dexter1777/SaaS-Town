@@ -3,13 +3,22 @@ import {
   type BlockPropPlacement,
   type Direction,
   type LotDefinition,
+  PHASE1_INTERIOR_STORE_SLUG,
+  type PlayerSnapshot,
   type Point,
+  type RoomId,
+  STREET_ROOM_ID,
   TILE_SIZE,
 } from '@saas-town/shared';
 import Phaser from 'phaser';
-import { useHudStore } from '../../store/useHudStore.js';
+import { socketClient } from '../../network/socketClient.js';
+import { useChatStore } from '../../store/useChatStore.js';
+import { type NearbyAction, useHudStore } from '../../store/useHudStore.js';
+import { useSessionStore } from '../../store/useSessionStore.js';
 import { getAssetEntry, TILESET_META } from '../assets/assetManifest.js';
+import { isTextInputFocused } from '../entities/avatarAnimations.js';
 import { PlayerAvatar } from '../entities/PlayerAvatar.js';
+import { RemoteAvatar } from '../entities/RemoteAvatar.js';
 import { buildBlock0TileData } from '../map/block0Map.js';
 import {
   computeIntegerZoom,
@@ -27,6 +36,9 @@ export interface SaaSTownDebugSnapshot {
   playerY: number;
   direction: Direction;
   nearbyLabel: string | null;
+  nearbyAction: string | null;
+  roomId: RoomId;
+  remoteCount: number;
   phaserVersion: string;
 }
 
@@ -36,36 +48,78 @@ declare global {
   }
 }
 
+export interface StreetSceneInitData {
+  initialStoreSlug?: string | null;
+  spawn?: Point;
+}
+
 interface NearbyAnchor {
   x: number;
   y: number;
   radius: number;
   label: string;
+  action: NearbyAction | null;
+}
+
+function getLotSidewalkSpawn(lot: LotDefinition): Point {
+  const doorX = lot.doorRect
+    ? Math.round(lot.doorRect.x + lot.doorRect.width / 2)
+    : Math.round(lot.bounds.x + lot.bounds.width / 2);
+  return { x: doorX, y: lot.bounds.y + lot.bounds.height + 12 };
 }
 
 export class StreetProtoScene extends Phaser.Scene {
   private player: PlayerAvatar | null = null;
+  private readonly remoteAvatars = new Map<string, RemoteAvatar>();
   private currentZoom = 2;
   private hudSyncElapsedMs = 0;
   private lastNearbyLabel: string | null = null;
+  private lastNearbyActionKey: string | null = null;
+  private currentNearbyAction: NearbyAction | null = null;
   private readonly nearbyAnchors: NearbyAnchor[] = [];
+  private interactKey: Phaser.Input.Keyboard.Key | null = null;
+  private isTransitioning = false;
+  private initData: StreetSceneInitData = {};
 
   constructor() {
     super('StreetProtoScene');
   }
 
+  public init(data?: StreetSceneInitData): void {
+    this.initData = data ?? {};
+    this.isTransitioning = false;
+  }
+
   public create(): void {
     this.nearbyAnchors.length = 0;
+    this.remoteAvatars.clear();
+    this.currentNearbyAction = null;
+    this.lastNearbyLabel = null;
+    this.lastNearbyActionKey = null;
 
     this.buildGroundLayer();
     this.renderLots();
     this.renderProps();
 
+    const { spawn, teleportLotIndex } = this.resolveInitialSpawn();
+    const session = useSessionStore.getState();
     const solidRects = BLOCK0_LAYOUT.colliders.map((collider) => collider.rect);
-    this.player = new PlayerAvatar(this, BLOCK0_LAYOUT.spawn.x, BLOCK0_LAYOUT.spawn.y, solidRects);
+
+    this.player = new PlayerAvatar(this, spawn.x, spawn.y, solidRects, {
+      skin: session.skin,
+      worldBounds: BLOCK0_LAYOUT.worldBounds,
+      onMoveEmit: (move) => {
+        socketClient.emitMove(move);
+      },
+    });
+
+    if (this.input.keyboard) {
+      this.interactKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, false);
+    }
 
     this.setupPointerWalk();
     this.setupCameraAndResponsiveZoom();
+    this.setupRealtimeAndSessionBridge(teleportLotIndex);
     this.syncTelemetry(true);
   }
 
@@ -76,17 +130,195 @@ export class StreetProtoScene extends Phaser.Scene {
 
     this.player.updateMovement(delta);
 
-    this.hudSyncElapsedMs += delta;
-    const nearby = this.findNearbyLabel(this.player.getWorldPosition());
-    const shouldForceSync = nearby !== this.lastNearbyLabel;
-
-    if (shouldForceSync || this.hudSyncElapsedMs >= 100) {
-      this.hudSyncElapsedMs = 0;
-      this.lastNearbyLabel = nearby;
-      this.syncTelemetry(false, nearby);
-    } else {
-      this.publishDebugSnapshot(nearby);
+    for (const remote of this.remoteAvatars.values()) {
+      remote.tick(delta);
     }
+
+    if (
+      this.interactKey &&
+      !isTextInputFocused() &&
+      Phaser.Input.Keyboard.JustDown(this.interactKey) &&
+      this.currentNearbyAction
+    ) {
+      this.executeNearbyAction(this.currentNearbyAction);
+    }
+
+    this.hudSyncElapsedMs += delta;
+    const nearby = this.findNearbyAnchor(this.player.getWorldPosition());
+    const nextLabel = nearby?.label ?? null;
+    const nextAction = nearby?.action ?? null;
+    const nextActionKey = nextAction ? `${nextAction.kind}:${nextAction.label}` : null;
+
+    const changed =
+      nextLabel !== this.lastNearbyLabel || nextActionKey !== this.lastNearbyActionKey;
+
+    this.currentNearbyAction = nextAction;
+
+    if (changed || this.hudSyncElapsedMs >= 100) {
+      this.hudSyncElapsedMs = 0;
+      this.lastNearbyLabel = nextLabel;
+      this.lastNearbyActionKey = nextActionKey;
+      this.syncTelemetry(false, nextLabel, nextAction);
+    } else {
+      this.publishDebugSnapshot(nextLabel, nextAction);
+    }
+  }
+
+  private resolveInitialSpawn(): { spawn: Point; teleportLotIndex: number | null } {
+    if (this.initData.spawn) {
+      return { spawn: this.initData.spawn, teleportLotIndex: null };
+    }
+
+    const slug = this.initData.initialStoreSlug?.toLowerCase();
+    if (slug) {
+      const matchedLot = BLOCK0_LAYOUT.lots.find((lot) => lot.storeSlug?.toLowerCase() === slug);
+      if (matchedLot) {
+        return {
+          spawn: getLotSidewalkSpawn(matchedLot),
+          teleportLotIndex: matchedLot.lotIndex,
+        };
+      }
+    }
+
+    return { spawn: { ...BLOCK0_LAYOUT.spawn }, teleportLotIndex: null };
+  }
+
+  private setupRealtimeAndSessionBridge(teleportLotIndex: number | null): void {
+    const initialRemotes = socketClient.setSceneHandlers({
+      roomId: STREET_ROOM_ID,
+      onSnapshot: (players) => {
+        this.syncRemoteSnapshots(players);
+      },
+      onPlayerJoined: (player) => {
+        this.upsertRemotePlayer(player);
+      },
+      onPlayerMoved: (payload) => {
+        const remote = this.remoteAvatars.get(payload.actorKey);
+        if (remote) {
+          remote.updateTarget(payload.x, payload.y, payload.direction, payload.isMoving);
+        }
+      },
+      onPlayerLeft: (actorKey) => {
+        this.removeRemotePlayer(actorKey);
+      },
+      onPlayerProfileUpdated: (player) => {
+        const remote = this.remoteAvatars.get(player.actorKey);
+        if (remote) {
+          remote.updateProfile(player.displayName, player.skin, player.intentTag);
+        }
+      },
+      onPositionCorrected: (payload) => {
+        this.player?.setPositionImmediate(payload.x, payload.y, payload.direction);
+      },
+      onChatMessage: (message) => {
+        const selfKey = useSessionStore.getState().actorKey;
+        if (message.senderKey === selfKey) {
+          this.player?.showSpeechBubble(message.bubbleText);
+          return;
+        }
+        const remote = this.remoteAvatars.get(message.senderKey);
+        remote?.showSpeechBubble(message.bubbleText);
+      },
+      onTriggerNearbyAction: () => {
+        if (this.currentNearbyAction) {
+          this.executeNearbyAction(this.currentNearbyAction);
+        }
+      },
+    });
+
+    this.syncRemoteSnapshots(initialRemotes);
+
+    if (teleportLotIndex !== null) {
+      void socketClient.teleportLot(teleportLotIndex);
+    }
+
+    // Reage a alterações de perfil (skin/nome) e bloqueios/mute feitos na UI React
+    let prevSkin = useSessionStore.getState().skin;
+    const unsubscribeSession = useSessionStore.subscribe((state) => {
+      if (state.skin !== prevSkin) {
+        prevSkin = state.skin;
+        this.player?.setSkin(state.skin);
+      }
+      for (const [actorKey, remote] of this.remoteAvatars.entries()) {
+        if (
+          state.blockedKeys.includes(actorKey) ||
+          state.blockedRelatedKeys.includes(actorKey) ||
+          state.mutedKeys.includes(actorKey)
+        ) {
+          remote.hideSpeechBubble();
+        }
+      }
+    });
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      unsubscribeSession();
+      socketClient.clearSceneHandlers(STREET_ROOM_ID);
+      for (const remote of this.remoteAvatars.values()) {
+        remote.destroy();
+      }
+      this.remoteAvatars.clear();
+    });
+  }
+
+  private syncRemoteSnapshots(players: PlayerSnapshot[]): void {
+    const incomingKeys = new Set<string>();
+    const selfKey = useSessionStore.getState().actorKey;
+
+    for (const player of players) {
+      if (player.actorKey === selfKey) {
+        continue;
+      }
+      incomingKeys.add(player.actorKey);
+      this.upsertRemotePlayer(player);
+    }
+
+    for (const key of Array.from(this.remoteAvatars.keys())) {
+      if (!incomingKeys.has(key)) {
+        this.removeRemotePlayer(key);
+      }
+    }
+  }
+
+  private upsertRemotePlayer(player: PlayerSnapshot): void {
+    const existing = this.remoteAvatars.get(player.actorKey);
+    if (existing) {
+      existing.updateProfile(player.displayName, player.skin, player.intentTag);
+      existing.updateTarget(player.x, player.y, player.direction, player.isMoving);
+      return;
+    }
+
+    const avatar = new RemoteAvatar(this, player);
+    this.remoteAvatars.set(player.actorKey, avatar);
+  }
+
+  private removeRemotePlayer(actorKey: string): void {
+    const remote = this.remoteAvatars.get(actorKey);
+    if (remote) {
+      remote.destroy();
+      this.remoteAvatars.delete(actorKey);
+    }
+  }
+
+  private executeNearbyAction(action: NearbyAction): void {
+    if (action.kind === 'enter_store' && action.storeSlug) {
+      void this.enterStoreInterior(action.storeSlug);
+    }
+  }
+
+  private async enterStoreInterior(storeSlug: string): Promise<void> {
+    if (this.isTransitioning) {
+      return;
+    }
+    this.isTransitioning = true;
+
+    useChatStore.getState().closeKiosk();
+    const ack = await socketClient.enterStore(storeSlug);
+    const spawn = ack.ok ? { x: ack.self.x, y: ack.self.y } : undefined;
+
+    this.scene.start('StoreInteriorScene', {
+      storeSlug,
+      spawn,
+    });
   }
 
   private buildGroundLayer(): void {
@@ -135,6 +367,7 @@ export class StreetProtoScene extends Phaser.Scene {
     const centerX = Math.round(bounds.x + bounds.width / 2);
     const facadeBottomY = collider.y + collider.height;
     const facadeDepth = computeYSortDepth(facadeBottomY);
+    const hasInterior = lot.storeSlug === PHASE1_INTERIOR_STORE_SLUG;
 
     // 1. Fachada completa de tijolos (112x112 alinhada 1:1 com `lot.bounds`)
     const brickEntry = getAssetEntry('brick_wall');
@@ -155,11 +388,28 @@ export class StreetProtoScene extends Phaser.Scene {
     // 3. Porta de vidro alinhada ao recuo da porta no térreo (avatar caminha à frente)
     const doorEntry = getAssetEntry('glass_door');
     const doorCenterX = doorRect ? Math.round(doorRect.x + doorRect.width / 2) : centerX;
-    this.add
+    const doorSprite = this.add
       .image(doorCenterX, bounds.y + bounds.height, doorEntry.key)
       .setOrigin(doorEntry.originX, doorEntry.originY)
       .setDepth(facadeDepth + 1)
       .setVertexRoundMode('fullAuto');
+
+    if (hasInterior && lot.storeSlug) {
+      const targetSlug = lot.storeSlug;
+      doorSprite.setInteractive({ useHandCursor: true });
+      doorSprite.on(
+        Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
+        (
+          _pointer: Phaser.Input.Pointer,
+          _localX: number,
+          _localY: number,
+          event: Phaser.Types.Input.EventData,
+        ) => {
+          event.stopPropagation();
+          void this.enterStoreInterior(targetSlug);
+        },
+      );
+    }
 
     // 4. Toldo (awning) em camada overhead com tint API oficial do Phaser 4
     const awningEntry = getAssetEntry('awning');
@@ -214,8 +464,18 @@ export class StreetProtoScene extends Phaser.Scene {
     this.nearbyAnchors.push({
       x: doorCenterX,
       y: bounds.y + bounds.height,
-      radius: 44,
-      label: `${lot.label} (Loja demonstração)`,
+      radius: 46,
+      label: hasInterior
+        ? `${lot.label} (Loja demonstração · Porta aberta)`
+        : `${lot.label} (Loja demonstração)`,
+      action:
+        hasInterior && lot.storeSlug
+          ? {
+              label: `E · Entrar na ${lot.label}`,
+              kind: 'enter_store',
+              storeSlug: lot.storeSlug,
+            }
+          : null,
     });
   }
 
@@ -223,7 +483,6 @@ export class StreetProtoScene extends Phaser.Scene {
     const { bounds, collider } = lot;
     const centerX = Math.round(bounds.x + bounds.width / 2);
 
-    // Delimitação visual limpa do terreno livre
     const border = this.add.graphics();
     border.setDepth(DEPTH_DECAL);
     border.lineStyle(1, 0x94a3b8, 0.75);
@@ -231,7 +490,6 @@ export class StreetProtoScene extends Phaser.Scene {
     border.fillStyle(0x0f172a, 0.12);
     border.fillRect(collider.x + 3, collider.y + 3, collider.width - 6, collider.height - 6);
 
-    // Placa `free_lot_sign` ordenada por Y
     const signEntry = getAssetEntry('free_lot_sign');
     const signY = collider.y + collider.height - 14;
     const signDepth = computeYSortDepth(signY);
@@ -242,7 +500,6 @@ export class StreetProtoScene extends Phaser.Scene {
       .setDepth(signDepth)
       .setVertexRoundMode('fullAuto');
 
-    // Legenda "Lote Livre +" logo abaixo da placa sem cobrir o ícone verde "+"
     const labelY = signY + 8;
     const badge = this.add.graphics();
     badge.setDepth(signDepth + 1);
@@ -267,6 +524,7 @@ export class StreetProtoScene extends Phaser.Scene {
       y: collider.y + collider.height + 16,
       radius: 42,
       label: `${lot.label} (Lote ${lot.lotIndex + 1} disponível)`,
+      action: null,
     });
   }
 
@@ -330,23 +588,27 @@ export class StreetProtoScene extends Phaser.Scene {
         y: prop.y,
         radius: 40,
         label: displayLabel,
+        action: null,
       });
     }
   }
 
   private setupPointerWalk(): void {
-    this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
-      if (!this.player) {
-        return;
-      }
-      if (!pointer.wasTouch && !pointer.leftButtonDown()) {
-        return;
-      }
+    this.input.on(
+      Phaser.Input.Events.POINTER_DOWN,
+      (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
+        if (!this.player || currentlyOver.length > 0) {
+          return;
+        }
+        if (!pointer.wasTouch && !pointer.leftButtonDown()) {
+          return;
+        }
 
-      // Regra Phaser 4: usar getWorldPoint da câmera explícita em vez de pointer.worldX/Y
-      const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      this.player.setWalkTarget(worldPoint.x, worldPoint.y);
-    });
+        // Regra Phaser 4: usar getWorldPoint da câmera explícita em vez de pointer.worldX/Y
+        const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        this.player.setWalkTarget(worldPoint.x, worldPoint.y);
+      },
+    );
   }
 
   private setupCameraAndResponsiveZoom(): void {
@@ -376,22 +638,25 @@ export class StreetProtoScene extends Phaser.Scene {
     });
   }
 
-  private findNearbyLabel(pos: Point): string | null {
-    let closestLabel: string | null = null;
+  private findNearbyAnchor(pos: Point): NearbyAnchor | null {
+    let closest: NearbyAnchor | null = null;
     let closestDist = Number.POSITIVE_INFINITY;
 
     for (const anchor of this.nearbyAnchors) {
       const dist = Math.hypot(pos.x - anchor.x, pos.y - anchor.y);
       if (dist <= anchor.radius && dist < closestDist) {
         closestDist = dist;
-        closestLabel = anchor.label;
+        closest = anchor;
       }
     }
 
-    return closestLabel;
+    return closest;
   }
 
-  private publishDebugSnapshot(nearbyLabel: string | null): SaaSTownDebugSnapshot {
+  private publishDebugSnapshot(
+    nearbyLabel: string | null,
+    nearbyAction: NearbyAction | null,
+  ): SaaSTownDebugSnapshot {
     const pos = this.player ? this.player.getWorldPosition() : { ...BLOCK0_LAYOUT.spawn };
     const direction = this.player ? this.player.getDirection() : 'down';
     const fps = Math.max(0, Math.round(this.game.loop.actualFps));
@@ -403,6 +668,9 @@ export class StreetProtoScene extends Phaser.Scene {
       playerY: pos.y,
       direction,
       nearbyLabel,
+      nearbyAction: nearbyAction?.label ?? null,
+      roomId: STREET_ROOM_ID,
+      remoteCount: this.remoteAvatars.size,
       phaserVersion: Phaser.VERSION,
     });
 
@@ -410,14 +678,29 @@ export class StreetProtoScene extends Phaser.Scene {
     return snapshot;
   }
 
-  private syncTelemetry(forceNearbyLookup: boolean, precomputedNearby?: string | null): void {
+  private syncTelemetry(
+    forceNearbyLookup: boolean,
+    precomputedLabel?: string | null,
+    precomputedAction?: NearbyAction | null,
+  ): void {
     const pos = this.player ? this.player.getWorldPosition() : { ...BLOCK0_LAYOUT.spawn };
-    const nearby = forceNearbyLookup
-      ? this.findNearbyLabel(pos)
-      : (precomputedNearby ?? this.lastNearbyLabel);
+    let label: string | null;
+    let action: NearbyAction | null;
 
-    this.lastNearbyLabel = nearby;
-    const snapshot = this.publishDebugSnapshot(nearby);
+    if (forceNearbyLookup) {
+      const found = this.findNearbyAnchor(pos);
+      label = found?.label ?? null;
+      action = found?.action ?? null;
+    } else {
+      label = precomputedLabel ?? this.lastNearbyLabel;
+      action = precomputedAction !== undefined ? precomputedAction : this.currentNearbyAction;
+    }
+
+    this.lastNearbyLabel = label;
+    this.currentNearbyAction = action;
+    this.lastNearbyActionKey = action ? `${action.kind}:${action.label}` : null;
+
+    const snapshot = this.publishDebugSnapshot(label, action);
 
     useHudStore.getState().setTelemetry({
       fps: snapshot.fps,
@@ -425,6 +708,9 @@ export class StreetProtoScene extends Phaser.Scene {
       playerPos: { x: snapshot.playerX, y: snapshot.playerY },
       playerDirection: snapshot.direction,
       nearbyLabel: snapshot.nearbyLabel,
+      nearbyAction: action,
+      roomId: STREET_ROOM_ID,
+      remoteCount: snapshot.remoteCount,
     });
   }
 }

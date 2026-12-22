@@ -1,4 +1,4 @@
-import type { AssetLogicalId, Direction } from '@saas-town/shared';
+import type { AssetLogicalId, AvatarSkinId, Direction } from '@saas-town/shared';
 
 export const TILESET_META = {
   key: 'tileset-urban-16',
@@ -30,6 +30,28 @@ export const TILE_INDICES = {
   parking_mark: 15,
 } as const;
 
+export const INTERIOR_TILESET_META = {
+  key: 'tileset-interior-16',
+  url: '/assets/tileset-interior-16.png',
+  tileWidth: 16,
+  tileHeight: 16,
+  margin: 1,
+  spacing: 2,
+  columns: 4,
+  rows: 2,
+} as const;
+
+export const INTERIOR_TILE_INDICES = {
+  interior_wood: 0,
+  interior_wood_alt: 1,
+  interior_carpet: 2,
+  interior_carpet_alt: 3,
+  interior_wall: 4,
+  interior_wall_base: 5,
+  front_glass_window: 6,
+  exit_mat: 7,
+} as const;
+
 export interface AvatarDirectionAnimation {
   readonly row: number;
   readonly idleFrame: number;
@@ -54,6 +76,66 @@ export const AVATAR_SHEET_META: {
     right: { row: 3, idleFrame: 12, walkFrames: [12, 13, 14, 15] },
   },
 } as const;
+
+export interface AvatarSkinSheetMeta {
+  readonly key: string;
+  readonly url: string;
+  readonly frameWidth: 16;
+  readonly frameHeight: 32;
+  readonly label: string;
+  readonly swatch: string;
+}
+
+export const AVATAR_SKIN_SHEETS: Record<AvatarSkinId, AvatarSkinSheetMeta> = {
+  indigo: {
+    key: 'avatar_indigo',
+    url: '/assets/sprites/avatar_indigo.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Índigo',
+    swatch: '#4f46e5',
+  },
+  emerald: {
+    key: 'avatar_emerald',
+    url: '/assets/sprites/avatar_emerald.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Esmeralda',
+    swatch: '#10b981',
+  },
+  coral: {
+    key: 'avatar_coral',
+    url: '/assets/sprites/avatar_coral.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Coral',
+    swatch: '#f97316',
+  },
+  amber: {
+    key: 'avatar_amber',
+    url: '/assets/sprites/avatar_amber.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Âmbar',
+    swatch: '#eab308',
+  },
+  sky: {
+    key: 'avatar_sky',
+    url: '/assets/sprites/avatar_sky.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Céu',
+    swatch: '#0ea5e9',
+  },
+  plum: {
+    key: 'avatar_plum',
+    url: '/assets/sprites/avatar_plum.png',
+    frameWidth: 16,
+    frameHeight: 32,
+    label: 'Ameixa',
+    swatch: '#9333ea',
+  },
+};
 
 export interface AssetManifestEntry {
   id: AssetLogicalId;
@@ -253,6 +335,129 @@ export const ASSET_MANIFEST: Record<AssetLogicalId, AssetManifestEntry> = {
     depthRule: 'y-sort',
     provisional: true,
   },
+  interior_wood: {
+    id: 'interior_wood',
+    key: INTERIOR_TILESET_META.key,
+    kind: 'tile',
+    url: INTERIOR_TILESET_META.url,
+    width: INTERIOR_TILESET_META.tileWidth,
+    height: INTERIOR_TILESET_META.tileHeight,
+    originX: 0,
+    originY: 0,
+    depthRule: 'ground',
+    tileIndex: INTERIOR_TILE_INDICES.interior_wood,
+    provisional: true,
+  },
+  interior_carpet: {
+    id: 'interior_carpet',
+    key: INTERIOR_TILESET_META.key,
+    kind: 'tile',
+    url: INTERIOR_TILESET_META.url,
+    width: INTERIOR_TILESET_META.tileWidth,
+    height: INTERIOR_TILESET_META.tileHeight,
+    originX: 0,
+    originY: 0,
+    depthRule: 'ground',
+    tileIndex: INTERIOR_TILE_INDICES.interior_carpet,
+    provisional: true,
+  },
+  interior_wall: {
+    id: 'interior_wall',
+    key: INTERIOR_TILESET_META.key,
+    kind: 'tile',
+    url: INTERIOR_TILESET_META.url,
+    width: INTERIOR_TILESET_META.tileWidth,
+    height: INTERIOR_TILESET_META.tileHeight,
+    originX: 0,
+    originY: 0,
+    depthRule: 'ground',
+    tileIndex: INTERIOR_TILE_INDICES.interior_wall,
+    provisional: true,
+  },
+  glass_partition: {
+    id: 'glass_partition',
+    key: 'prop-glass-partition',
+    kind: 'image',
+    url: '/assets/props/glass_partition.png',
+    width: 32,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  demo_kiosk: {
+    id: 'demo_kiosk',
+    key: 'prop-demo-kiosk',
+    kind: 'image',
+    url: '/assets/props/demo_kiosk.png',
+    width: 32,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  feature_board: {
+    id: 'feature_board',
+    key: 'prop-feature-board',
+    kind: 'image',
+    url: '/assets/props/feature_board.png',
+    width: 80,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  reception_desk: {
+    id: 'reception_desk',
+    key: 'prop-reception-desk',
+    kind: 'image',
+    url: '/assets/props/reception_desk.png',
+    width: 80,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  lounge_sofa: {
+    id: 'lounge_sofa',
+    key: 'prop-lounge-sofa',
+    kind: 'image',
+    url: '/assets/props/lounge_sofa.png',
+    width: 48,
+    height: 64,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  office_table: {
+    id: 'office_table',
+    key: 'prop-office-table',
+    kind: 'image',
+    url: '/assets/props/office_table.png',
+    width: 96,
+    height: 48,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  office_desk: {
+    id: 'office_desk',
+    key: 'prop-office-desk',
+    kind: 'image',
+    url: '/assets/props/office_desk.png',
+    width: 80,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
 };
 
 export const REQUIRED_ASSET_IDS: readonly AssetLogicalId[] = [
@@ -271,6 +476,16 @@ export const REQUIRED_ASSET_IDS: readonly AssetLogicalId[] = [
   'tree',
   'cafe_table',
   'free_lot_sign',
+  'interior_wood',
+  'interior_carpet',
+  'interior_wall',
+  'glass_partition',
+  'demo_kiosk',
+  'feature_board',
+  'reception_desk',
+  'lounge_sofa',
+  'office_table',
+  'office_desk',
 ] as const;
 
 export function getAssetEntry(id: AssetLogicalId): AssetManifestEntry {

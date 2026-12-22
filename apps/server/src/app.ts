@@ -7,18 +7,33 @@ import {
 } from '@saas-town/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from './db/client.js';
+import { createSqliteSafetyRepository, type SafetyRepository } from './db/safetyRepository.js';
 import { runSeed } from './db/seed.js';
 import { createSqliteStoreRepository, type StoreRepository } from './db/storeRepository.js';
+import { attachSocketServer, type RealtimeController } from './realtime/socketServer.js';
+import { registerOpenGraphRoutes } from './routes/openGraph.js';
+import { registerSafetyRoutes } from './routes/safety.js';
+import { registerStoresRoutes } from './routes/stores.js';
 
 const DEFAULT_WEB_URL = 'http://localhost:5173';
 const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
 
 export interface BuildAppOptions {
   storeRepo?: StoreRepository;
+  safetyRepo?: SafetyRepository;
   databasePath?: string;
   webUrl?: string;
   logger?: boolean;
   seedOnStart?: boolean;
+  enableRealtime?: boolean;
+  spaIndexHtmlPath?: string | null;
+}
+
+export interface BuiltAppContext {
+  app: FastifyInstance;
+  storeRepo: StoreRepository;
+  safetyRepo: SafetyRepository;
+  realtime: RealtimeController | null;
 }
 
 function normalizeOrigin(origin: string): string {
@@ -26,22 +41,25 @@ function normalizeOrigin(origin: string): string {
 }
 
 function buildAllowedOrigins(webUrl: string): Set<string> {
-  const origins = new Set<string>([
+  return new Set<string>([
     normalizeOrigin(webUrl),
     normalizeOrigin(DEFAULT_WEB_URL),
     normalizeOrigin(DEFAULT_LOOPBACK_WEB_URL),
   ]);
-  return origins;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const ctx = await buildAppWithContext(options);
+  return ctx.app;
+}
+
+export async function buildAppWithContext(options: BuildAppOptions = {}): Promise<BuiltAppContext> {
   const app = Fastify({
     logger: options.logger ?? false,
   });
 
-  const allowedOrigins = buildAllowedOrigins(
-    options.webUrl ?? process.env.WEB_URL ?? DEFAULT_WEB_URL,
-  );
+  const webUrl = options.webUrl ?? process.env.WEB_URL ?? DEFAULT_WEB_URL;
+  const allowedOrigins = buildAllowedOrigins(webUrl);
 
   await app.register(cors, {
     origin(origin, callback) {
@@ -51,23 +69,44 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       callback(new Error('Origin not allowed by CORS'), false);
     },
-    methods: ['GET', 'OPTIONS'],
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   });
 
   let storeRepo: StoreRepository;
-  if (options.storeRepo) {
+  let safetyRepo: SafetyRepository;
+  let closeDb: (() => void) | null = null;
+
+  if (options.storeRepo && options.safetyRepo) {
     storeRepo = options.storeRepo;
+    safetyRepo = options.safetyRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
-    storeRepo = createSqliteStoreRepository(dbClient.db);
-    app.addHook('onClose', async () => {
-      dbClient.close();
-    });
+    storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
+    safetyRepo = options.safetyRepo ?? createSqliteSafetyRepository(dbClient.db);
+    closeDb = dbClient.close;
   }
 
   if (options.seedOnStart !== false) {
     await runSeed(storeRepo);
   }
+
+  const realtime =
+    options.enableRealtime === false
+      ? null
+      : attachSocketServer(app, {
+          allowedOrigins,
+          storeRepo,
+          safetyRepo,
+        });
+
+  app.addHook('onClose', async () => {
+    if (realtime) {
+      await realtime.close();
+    }
+    if (closeDb) {
+      closeDb();
+    }
+  });
 
   app.get('/api/health', async (): Promise<HealthResponse> => {
     const [stores, demoStores] = await Promise.all([
@@ -89,5 +128,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     };
   });
 
-  return app;
+  registerStoresRoutes(app, storeRepo);
+  registerSafetyRoutes(app, {
+    safetyRepo,
+    onBlockUpdated: realtime
+      ? (actorA, actorB) => realtime.notifyBlockUpdated(actorA, actorB)
+      : undefined,
+  });
+  registerOpenGraphRoutes(app, {
+    storeRepo,
+    webUrl,
+    spaIndexHtmlPath: options.spaIndexHtmlPath,
+  });
+
+  return {
+    app,
+    storeRepo,
+    safetyRepo,
+    realtime,
+  };
 }

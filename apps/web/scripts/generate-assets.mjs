@@ -1369,12 +1369,675 @@ function buildFreeLotSign() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Avatar Spritesheet (64x128: 4 cols x 4 rows of 16x32 frames)
+// 3. Interior Tileset (8 tiles in 4x2 grid, 16x16 each, 1px extrusion -> 72x36)
+// ---------------------------------------------------------------------------
+
+function makeTileInteriorWood(alt = false) {
+  const c = new PixelCanvas(16, 16);
+  const plankColors = ['#c9925e', '#be8653', '#d29c68', '#b77f4c'];
+  const seam = '#8c5c34';
+  const grainDark = '#a66e3f';
+  const grainLight = '#deac7a';
+
+  for (let row = 0; row < 4; row += 1) {
+    const py = row * 4;
+    const base = plankColors[(row + (alt ? 2 : 0)) % plankColors.length];
+    c.fillRect(0, py, 16, 3, base);
+    c.hline(0, py + 3, 16, seam);
+    // Top subtle highlight per plank
+    c.hline(0, py, 16, grainLight, 70);
+
+    // Subtle wood grain streaks
+    for (let x = 0; x < 16; x += 1) {
+      const n = hash2d(x, row + (alt ? 11 : 0), 611);
+      if (n < 0.14) c.set(x, py + 1, grainDark);
+      else if (n > 0.88) c.set(x, py + 2, grainLight);
+    }
+
+    // Staggered vertical plank end joint
+    const jointX = (row * 5 + (alt ? 9 : 3)) % 16;
+    c.vline(jointX, py, 3, seam);
+    if (jointX + 1 < 16) c.vline(jointX + 1, py, 3, grainLight, 90);
+  }
+  return c;
+}
+
+function makeTileInteriorCarpet(alt = false) {
+  const c = new PixelCanvas(16, 16);
+  const base = alt ? '#64758a' : '#6c7d92';
+  const dark = '#56677b';
+  const light = '#7c8da2';
+  const weave = '#5d6e82';
+
+  c.fillRect(0, 0, 16, 16, base);
+  for (let y = 0; y < 16; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      const checker = (x + y + (alt ? 1 : 0)) % 2 === 0;
+      const n = hash2d(x, y, alt ? 709 : 701);
+      if (checker && n < 0.35) c.set(x, y, weave);
+      else if (n < 0.12) c.set(x, y, dark);
+      else if (n > 0.88) c.set(x, y, light);
+    }
+  }
+  // Subtle carpet tile border edge
+  c.hline(0, 0, 16, light, 55);
+  c.hline(0, 15, 16, dark, 70);
+  return c;
+}
+
+function makeTileInteriorWall(withBaseboard = false) {
+  const c = new PixelCanvas(16, 16);
+  c.fillRect(0, 0, 16, 16, '#ebe2d0');
+
+  for (let y = 0; y < 16; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      const n = hash2d(x, y, withBaseboard ? 739 : 733);
+      if (n < 0.12) c.set(x, y, '#e0d5bf');
+      else if (n > 0.9) c.set(x, y, '#f4ede0');
+    }
+  }
+
+  if (!withBaseboard) {
+    // Upper ceiling trim shadow line
+    c.hline(0, 0, 16, '#484f5e');
+    c.hline(0, 1, 16, '#c7baa2');
+    c.hline(0, 2, 16, '#ded3bd');
+  } else {
+    // Warm wooden/cream baseboard along bottom of wall
+    c.hline(0, 10, 16, '#d6c8b0');
+    c.hline(0, 11, 16, '#8f7256');
+    c.fillRect(0, 12, 16, 3, '#b89875');
+    c.hline(0, 12, 16, '#cfb291');
+    c.hline(0, 15, 16, '#594738');
+  }
+  return c;
+}
+
+function makeTileFrontGlassWindow() {
+  const c = new PixelCanvas(16, 16);
+  // Concrete/slate outer frame
+  c.fillRect(0, 0, 16, 16, '#5c6575');
+  c.hline(0, 0, 16, P.outline);
+  c.hline(0, 1, 16, '#96a0b2');
+  c.hline(0, 14, 16, '#7c8596');
+  c.hline(0, 15, 16, P.outline);
+
+  // Glass pane interior
+  c.fillRect(1, 2, 14, 11, '#8eb1ca');
+  c.hline(1, 2, 14, '#7095b0');
+  c.fillRect(1, 8, 14, 5, '#a7c6dc');
+
+  // Crisp diagonal white/sky glass reflections
+  for (let i = 0; i < 9; i += 1) {
+    c.set(2 + i, 11 - i, '#d8eefc');
+    c.set(3 + i, 11 - i, '#ffffff', 190);
+    if (8 + i < 15) {
+      c.set(8 + i, 11 - i, '#cce7fa', 165);
+    }
+  }
+
+  // Mullion post on left/right edges
+  c.vline(0, 1, 14, '#475060');
+  c.vline(15, 1, 14, '#8893a6');
+  return c;
+}
+
+function makeTileExitMat() {
+  const c = makeTileInteriorWood(false);
+  // Cozy woven brown welcome/exit doormat
+  c.fillRect(1, 2, 14, 12, '#4a301e');
+  c.fillRect(2, 3, 12, 10, '#a36e42');
+  c.strokeRect(2, 3, 12, 10, '#784c2a');
+  c.hline(3, 4, 10, '#c28b5a');
+  // Subtle woven fiber texture
+  for (let y = 5; y <= 11; y += 2) {
+    for (let x = 3; x <= 12; x += 2) {
+      c.set(x, y, '#8a5933');
+      c.set(x + 1, y, '#bd8556');
+    }
+  }
+  return c;
+}
+
+function buildExtrudedInteriorTileset() {
+  const tiles = [
+    makeTileInteriorWood(false), // 0: interior_wood
+    makeTileInteriorWood(true), // 1: interior_wood_alt
+    makeTileInteriorCarpet(false), // 2: interior_carpet
+    makeTileInteriorCarpet(true), // 3: interior_carpet_alt
+    makeTileInteriorWall(false), // 4: interior_wall
+    makeTileInteriorWall(true), // 5: interior_wall_base
+    makeTileFrontGlassWindow(), // 6: front_glass_window
+    makeTileExitMat(), // 7: exit_mat
+  ];
+
+  const cols = 4;
+  const rows = 2;
+  const tileSize = 16;
+  const margin = 1;
+  const spacing = 2;
+  const cell = tileSize + spacing; // 18
+  const sheet = new PixelCanvas(cols * cell, rows * cell); // 72x36
+
+  for (let i = 0; i < tiles.length; i += 1) {
+    const tile = tiles[i];
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = margin + col * cell;
+    const oy = margin + row * cell;
+
+    for (let y = 0; y < tileSize; y += 1) {
+      for (let x = 0; x < tileSize; x += 1) {
+        sheet.set(ox + x, oy + y, tile.getPixel(x, y));
+      }
+    }
+    for (let x = 0; x < tileSize; x += 1) {
+      sheet.set(ox + x, oy - 1, tile.getPixel(x, 0));
+      sheet.set(ox + x, oy + tileSize, tile.getPixel(x, tileSize - 1));
+    }
+    for (let y = 0; y < tileSize; y += 1) {
+      sheet.set(ox - 1, oy + y, tile.getPixel(0, y));
+      sheet.set(ox + tileSize, oy + y, tile.getPixel(tileSize - 1, y));
+    }
+    sheet.set(ox - 1, oy - 1, tile.getPixel(0, 0));
+    sheet.set(ox + tileSize, oy - 1, tile.getPixel(tileSize - 1, 0));
+    sheet.set(ox - 1, oy + tileSize, tile.getPixel(0, tileSize - 1));
+    sheet.set(ox + tileSize, oy + tileSize, tile.getPixel(tileSize - 1, tileSize - 1));
+  }
+
+  return sheet;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Interior Props (FlowCRM Showroom & Office — faithful to concept art)
+// ---------------------------------------------------------------------------
+
+function buildGlassPartition() {
+  // 32x32 repeatable modern glass office divider with steel-blue frame & diagonal reflections
+  const c = new PixelCanvas(32, 32);
+
+  // Subtle floor shadow under base rail
+  c.fillRect(0, 29, 32, 3, P.shadow, 85);
+
+  // Outer steel frame (top transom rail, bottom kickplate, side & center mullions)
+  c.fillRect(0, 2, 32, 28, P.outline);
+  c.fillRect(0, 3, 32, 26, '#5c697d');
+  c.hline(0, 3, 32, '#99a7bd');
+  c.hline(0, 27, 32, '#444f61');
+  c.hline(0, 28, 32, '#7d8ba1');
+
+  // Two clear glass bays
+  const bays = [
+    [2, 5, 13, 21],
+    [17, 5, 13, 21],
+  ];
+  for (const [bx, by, bw, bh] of bays) {
+    // Translucent glass fill
+    for (let y = by; y < by + bh; y += 1) {
+      for (let x = bx; x < bx + bw; x += 1) {
+        c.clearPixel(x, y);
+        const shade = y < by + 5 ? '#7ea2bf' : '#96bad4';
+        c.set(x, y, shade, 165);
+      }
+    }
+    // Crisp inner glass frame bevel
+    c.hline(bx, by, bw, '#5e7e99', 210);
+    c.hline(bx, by + bh - 1, bw, '#c2dff2', 200);
+    // Diagonal reflection bands
+    for (let i = 0; i < 11; i += 1) {
+      if (bx + 1 + i < bx + bw && by + bh - 3 - i >= by) {
+        c.set(bx + 1 + i, by + bh - 3 - i, '#dff2ff', 210);
+      }
+      if (bx + 2 + i < bx + bw && by + bh - 3 - i >= by) {
+        c.set(bx + 2 + i, by + bh - 3 - i, '#ffffff', 180);
+      }
+      if (bx + 5 + i < bx + bw && by + bh - 6 - i >= by) {
+        c.set(bx + 5 + i, by + bh - 6 - i, '#d2ecfc', 150);
+      }
+    }
+  }
+
+  // Center steel mullion highlight
+  c.vline(15, 4, 24, '#8c9ab0');
+  c.vline(16, 4, 24, '#434d5e');
+
+  return c;
+}
+
+function buildDemoKiosk() {
+  // 32x32 oak table with modern widescreen SaaS demo monitor ("E · Ver Demo")
+  const c = new PixelCanvas(32, 32);
+
+  // Soft floor shadow
+  c.fillEllipse(16, 29, 13, 2.5, P.shadow, 100);
+
+  // Wooden desk legs (back & front)
+  c.fillRect(3, 22, 3, 8, P.outline);
+  c.vline(4, 23, 6, P.woodMid);
+  c.fillRect(26, 22, 3, 8, P.outline);
+  c.vline(27, 23, 6, P.woodMid);
+
+  // Wooden tabletop + front apron
+  c.fillRect(2, 13, 28, 12, P.outline);
+  c.fillRect(3, 14, 26, 7, '#d19964');
+  c.hline(3, 14, 26, '#e5b380');
+  c.hline(3, 20, 26, '#b07847');
+  c.fillRect(3, 21, 26, 3, '#9c683c');
+  c.hline(3, 21, 26, '#7d502b');
+
+  // Tiny keyboard & mouse on tabletop
+  c.fillRect(10, 18, 9, 2, '#3d4554');
+  c.hline(11, 18, 7, '#647085');
+  c.fillRect(21, 18, 2, 2, '#4c5566');
+  c.set(21, 18, '#9aa5b8');
+
+  // Monitor stand
+  c.fillRect(14, 13, 4, 4, P.outline);
+  c.fillRect(15, 13, 2, 3, P.steelMid);
+  c.fillRect(12, 15, 8, 2, P.outline);
+  c.hline(13, 15, 6, P.steelLight);
+
+  // Sleek widescreen monitor casing
+  c.fillRect(6, 2, 20, 13, P.outline);
+  c.fillRect(7, 3, 18, 11, '#31394a');
+  c.hline(7, 3, 18, '#4e5970');
+
+  // Glowing SaaS dashboard UI inside screen
+  c.fillRect(8, 4, 16, 9, '#f8fafc');
+  // Blue top bar & left sidebar
+  c.fillRect(8, 4, 16, 2, '#3b82f6');
+  c.fillRect(8, 6, 4, 7, '#e2e8f0');
+  c.hline(9, 7, 2, '#64748b');
+  c.hline(9, 9, 2, '#64748b');
+  c.hline(9, 11, 2, '#64748b');
+  // Colorful mini analytics chart bars
+  c.fillRect(14, 10, 2, 2, '#60a5fa');
+  c.fillRect(17, 9, 2, 3, '#10b981');
+  c.fillRect(20, 7, 2, 5, '#f59e0b');
+  // Mini pie accent
+  c.set(14, 7, '#6366f1');
+  c.set(15, 7, '#38bdf8');
+
+  return c;
+}
+
+function buildFeatureBoard() {
+  // 80x32 framed corkboard ("O que agrega") with post-its & mini KPI chart
+  const c = new PixelCanvas(80, 32);
+
+  // Wall drop shadow
+  c.fillRect(4, 29, 73, 3, P.shadow, 85);
+
+  // Outer warm wooden frame
+  c.fillRect(2, 2, 76, 28, P.outline);
+  c.fillRect(3, 3, 74, 26, P.woodMid);
+  c.hline(3, 3, 74, P.woodHighlight);
+  c.vline(3, 3, 26, P.woodLight);
+  c.hline(3, 28, 74, P.woodDark);
+  c.vline(76, 3, 26, P.woodDark);
+
+  // Textured corkboard interior
+  c.fillRect(6, 6, 68, 20, '#d6b081');
+  c.strokeRect(6, 6, 68, 20, '#9c754b');
+  for (let y = 7; y < 25; y += 1) {
+    for (let x = 7; x < 73; x += 1) {
+      const n = hash2d(x, y, 811);
+      if (n < 0.14) c.set(x, y, '#c49d6e');
+      else if (n > 0.88) c.set(x, y, '#e3c398');
+    }
+  }
+
+  // Header strip across top left ("O que agrega")
+  c.fillRect(9, 8, 28, 2, '#5c3f28');
+
+  // Pinned colorful post-it notes
+  const notes = [
+    [9, 13, 10, 9, '#fef08a', '#eab308', '#ef4444'],
+    [22, 15, 10, 9, '#bae6fd', '#38bdf8', '#2563eb'],
+    [35, 11, 9, 8, '#bbf7d0', '#22c55e', '#16a34a'],
+    [36, 20, 9, 5, '#fecaca', '#f87171', '#dc2626'],
+  ];
+  for (const [nx, ny, nw, nh, bg, edge, pin] of notes) {
+    c.fillRect(nx + 1, ny + 1, nw, nh, P.shadow, 65);
+    c.fillRect(nx, ny, nw, nh, bg);
+    c.hline(nx, ny + nh - 1, nw, edge);
+    c.set(nx + Math.floor(nw / 2), ny + 1, pin);
+    c.hline(nx + 2, ny + 3, nw - 4, '#64748b');
+    if (nh >= 8) {
+      c.hline(nx + 2, ny + 5, nw - 5, '#94a3b8');
+    }
+  }
+
+  // White KPI growth chart card pinned on right side
+  c.fillRect(50, 9, 21, 15, P.shadow, 70);
+  c.fillRect(49, 8, 21, 15, '#f8fafc');
+  c.strokeRect(49, 8, 21, 15, '#94a3b8');
+  c.set(59, 9, '#3b82f6');
+  // Chart bars
+  c.fillRect(52, 17, 3, 4, '#60a5fa');
+  c.fillRect(56, 15, 3, 6, '#3b82f6');
+  c.fillRect(60, 13, 3, 8, '#10b981');
+  c.fillRect(64, 11, 3, 10, '#f59e0b');
+
+  return c;
+}
+
+function buildReceptionDesk() {
+  // 80x32 modern wooden reception desk with monitor, brochure stand & potted plant
+  const c = new PixelCanvas(80, 32);
+
+  // Soft floor shadow
+  c.fillRect(3, 28, 74, 4, P.shadow, 95);
+
+  // Main wooden counter body
+  c.fillRect(4, 12, 72, 18, P.outline);
+  // Countertop surface (light warm oak)
+  c.fillRect(5, 13, 70, 5, '#dfad7a');
+  c.hline(5, 13, 70, '#f0c89c');
+  c.hline(5, 17, 70, '#b57e4d');
+  // Front paneled oak fascia
+  c.fillRect(5, 18, 70, 9, '#b87d4b');
+  c.hline(5, 18, 70, '#8f5d34');
+  // Recessed vertical trim panels on front
+  for (const px of [18, 38, 58]) {
+    c.vline(px, 19, 8, '#8f5d34');
+    c.vline(px + 1, 19, 8, '#cf9460');
+  }
+  // Dark slate kickplate base
+  c.fillRect(6, 27, 68, 2, '#3d4554');
+  c.hline(6, 27, 68, '#586275');
+
+  // Side return ledge on left (L-desk feel like concept art)
+  c.fillRect(2, 6, 13, 22, P.outline);
+  c.fillRect(3, 7, 11, 14, '#dfad7a');
+  c.hline(3, 7, 11, '#f0c89c');
+  c.fillRect(3, 21, 11, 6, '#a86f40');
+
+  // Cute leafy potted plant on left return
+  c.fillRect(5, 10, 7, 6, P.outline);
+  c.fillRect(6, 11, 5, 4, '#c26c48');
+  c.hline(6, 11, 5, '#db8560');
+  c.fillEllipse(8, 7, 4, 3, P.treeDark);
+  c.fillEllipse(8, 6, 3, 2, P.treeMid);
+  c.set(7, 5, P.treeTip);
+  c.set(10, 6, P.treeLight);
+
+  // Receptionist monitor (back-facing sleek slate display)
+  c.fillRect(26, 3, 18, 12, P.outline);
+  c.fillRect(27, 4, 16, 10, '#475063');
+  c.hline(27, 4, 16, '#6d7891');
+  c.fillRect(34, 8, 2, 2, '#93c5fd'); // subtle glowing brand dot on monitor back
+  c.fillRect(33, 14, 4, 3, P.outline);
+  c.fillRect(34, 14, 2, 2, P.steelLight);
+
+  // Brochure holder / mini tablet stand on right
+  c.fillRect(58, 7, 10, 8, P.outline);
+  c.fillRect(59, 8, 8, 6, '#f8fafc');
+  c.fillRect(60, 9, 6, 2, '#3b82f6');
+  c.hline(60, 12, 5, '#94a3b8');
+
+  return c;
+}
+
+function buildLoungeSofa() {
+  // 48x64 cozy showroom lounge nook (rug + beige sofa + armchair + coffee table)
+  const c = new PixelCanvas(48, 64);
+
+  // Soft woven beige area rug
+  c.fillRect(4, 4, 42, 56, '#c7bca8');
+  c.fillRect(5, 5, 40, 54, '#e3d9c8');
+  c.strokeRect(7, 7, 36, 50, '#cfc3ae');
+
+  // Cozy armchair at top-right (facing down)
+  c.fillRect(24, 3, 20, 18, P.outline);
+  c.fillRect(25, 4, 18, 5, '#cfc0ac'); // backrest
+  c.hline(25, 4, 18, '#e8dccb');
+  c.fillRect(25, 9, 4, 11, '#c4b39c'); // left arm
+  c.fillRect(39, 9, 4, 11, '#c4b39c'); // right arm
+  c.fillRect(29, 9, 10, 10, '#dfd2c0'); // cushion
+  c.hline(29, 18, 10, '#a8967f');
+  // Small shadow below armchair
+  c.fillRect(25, 21, 18, 2, P.shadow, 75);
+
+  // Long cozy beige sofa on left (facing right)
+  c.fillRect(2, 16, 18, 42, P.outline);
+  c.fillRect(3, 17, 5, 40, '#c7b7a1'); // backrest
+  c.vline(3, 17, 40, '#e6dac8');
+  c.fillRect(3, 17, 16, 4, '#bfb09a'); // top armrest
+  c.fillRect(3, 53, 16, 4, '#bfb09a'); // bottom armrest
+  // Three plush seat cushions
+  for (const cy of [21, 32, 43]) {
+    c.fillRect(8, cy, 11, 10, '#e3d7c5');
+    c.hline(8, cy, 11, '#f2e9db');
+    c.hline(8, cy + 9, 11, '#b5a48e');
+    c.vline(18, cy, 10, '#a8967f');
+  }
+  // Warm terracotta throw pillow accent!
+  c.fillRect(8, 23, 5, 6, '#b85c42');
+  c.fillRect(9, 24, 3, 4, '#db785a');
+  c.fillRect(20, 18, 2, 39, P.shadow, 70);
+
+  // Small wooden coffee table in center-right
+  c.fillRect(25, 31, 18, 20, P.shadow, 75);
+  c.fillRect(24, 29, 18, 19, P.outline);
+  c.fillRect(25, 30, 16, 14, '#c9915d');
+  c.hline(25, 30, 16, '#e0ac79');
+  c.fillRect(25, 44, 16, 3, '#9c683c');
+  // Tiny coffee mug + miniature succulent on coffee table
+  c.fillRect(28, 34, 3, 3, '#f8fafc');
+  c.set(29, 34, '#6f4e37');
+  c.fillRect(35, 37, 4, 4, '#a86544');
+  c.fillRect(35, 35, 4, 3, P.treeMid);
+  c.set(36, 35, P.treeTip);
+
+  return c;
+}
+
+function buildOfficeTable() {
+  // 96x48 warm wooden meeting table surrounded by dark ergonomic chairs & laptop
+  const c = new PixelCanvas(96, 48);
+
+  // Helper for compact dark ergonomic office chair
+  const drawChair = (cx, cy) => {
+    c.fillRect(cx, cy, 12, 10, P.outline);
+    c.fillRect(cx + 1, cy + 1, 10, 8, '#3f4759');
+    c.hline(cx + 1, cy + 1, 10, '#5e6880');
+    c.hline(cx + 1, cy + 8, 10, '#2c3240');
+  };
+
+  // Top row of 3 chairs (behind table)
+  drawChair(22, 3);
+  drawChair(42, 3);
+  drawChair(62, 3);
+
+  // Left & right end chairs
+  drawChair(2, 19);
+  drawChair(82, 19);
+
+  // Floor shadow beneath table
+  c.fillRect(14, 36, 68, 6, P.shadow, 95);
+
+  // Table legs
+  c.fillRect(17, 32, 4, 9, P.outline);
+  c.vline(18, 33, 7, P.ironLight);
+  c.fillRect(75, 32, 4, 9, P.outline);
+  c.vline(76, 33, 7, P.ironLight);
+
+  // Main oak conference tabletop
+  c.fillRect(13, 10, 70, 26, P.outline);
+  c.fillRect(14, 11, 68, 20, '#c9915d');
+  c.hline(14, 11, 68, '#e3b07d');
+  c.hline(14, 12, 68, '#d9a26e');
+  // Subtle wood plank seams on tabletop
+  c.hline(14, 18, 68, '#b57c4a', 130);
+  c.hline(14, 24, 68, '#b57c4a', 130);
+  // Front beveled edge
+  c.fillRect(14, 31, 68, 4, '#9c683c');
+  c.hline(14, 31, 68, '#80522c');
+
+  // Open silver laptop in center
+  c.fillRect(42, 14, 12, 9, P.outline);
+  c.fillRect(43, 15, 10, 4, '#cbd5e1');
+  c.hline(44, 16, 8, '#38bdf8');
+  c.fillRect(43, 19, 10, 3, '#94a3b8');
+
+  // Open notebook / roadmap on left
+  c.fillRect(23, 17, 11, 8, P.outline);
+  c.fillRect(24, 18, 4, 6, '#f8fafc');
+  c.fillRect(29, 18, 4, 6, '#f1f5f9');
+  c.hline(25, 20, 2, '#64748b');
+  c.hline(30, 20, 2, '#3b82f6');
+  c.hline(30, 22, 2, '#10b981');
+
+  // Coffee mug & pen cup on right
+  c.fillRect(63, 18, 4, 4, P.outline);
+  c.fillRect(64, 19, 2, 2, '#f8fafc');
+  c.fillRect(69, 17, 4, 5, P.outline);
+  c.fillRect(70, 18, 2, 3, '#475569');
+  c.set(70, 17, '#ef4444');
+  c.set(71, 17, '#3b82f6');
+
+  // Bottom row of 3 chairs (in front of table)
+  drawChair(22, 35);
+  drawChair(42, 35);
+  drawChair(62, 35);
+
+  return c;
+}
+
+function buildOfficeDesk() {
+  // 80x32 founder workstation with dual monitors, chair & filing cabinet/plant
+  const c = new PixelCanvas(80, 32);
+
+  // Soft floor shadow
+  c.fillRect(3, 27, 74, 4, P.shadow, 95);
+
+  // Compact gray office filing cabinet on right (x = 63..77)
+  c.fillRect(63, 10, 14, 19, P.outline);
+  c.fillRect(64, 11, 12, 17, P.steelMid);
+  c.hline(64, 11, 12, P.steelLight);
+  c.hline(64, 17, 12, P.outline);
+  c.hline(64, 23, 12, P.outline);
+  // Drawer handles
+  c.hline(68, 14, 4, P.stoneLight);
+  c.hline(68, 20, 4, P.stoneLight);
+  c.hline(68, 25, 4, P.stoneLight);
+  // Small leafy potted plant on top of cabinet
+  c.fillRect(67, 6, 6, 5, P.outline);
+  c.fillRect(68, 7, 4, 3, '#c26c48');
+  c.fillEllipse(70, 4, 4, 2.5, P.treeDark);
+  c.fillEllipse(70, 3, 3, 2, P.treeMid);
+  c.set(69, 2, P.treeTip);
+
+  // Main oak desk body (x = 4..60)
+  c.fillRect(4, 10, 56, 18, P.outline);
+  c.fillRect(5, 11, 54, 10, '#c9915d');
+  c.hline(5, 11, 54, '#e3b07d');
+  c.fillRect(5, 21, 54, 6, '#9c683c');
+  // Under-desk drawer stack on right side of desk
+  c.fillRect(44, 21, 15, 6, '#875730');
+  c.hline(45, 23, 13, '#6b4222');
+  c.hline(50, 22, 3, P.stoneLight);
+  c.hline(50, 25, 3, P.stoneLight);
+  // Leg cutout under left side of desk
+  c.fillRect(9, 23, 33, 5, P.shadow, 110);
+
+  // Dual wide monitors side-by-side
+  const monitors = [
+    [13, 1, 17, 12, '#1e293b', '#38bdf8', '#a78bfa'],
+    [32, 1, 17, 12, '#0f172a', '#34d399', '#60a5fa'],
+  ];
+  for (const [mx, my, mw, mh, bg, acc1, acc2] of monitors) {
+    c.fillRect(mx, my, mw, mh, P.outline);
+    c.fillRect(mx + 1, my + 1, mw - 2, mh - 2, '#333b4d');
+    c.fillRect(mx + 2, my + 2, mw - 4, mh - 4, bg);
+    // Code / chart lines
+    c.hline(mx + 3, my + 4, 6, acc1);
+    c.hline(mx + 3, my + 6, 9, acc2);
+    c.hline(mx + 3, my + 8, 5, '#e2e8f0');
+    // Monitor stand
+    c.fillRect(mx + 7, my + mh, 3, 2, P.outline);
+  }
+
+  // Keyboard & mouse on desk
+  c.fillRect(21, 16, 14, 3, '#3b4254');
+  c.hline(22, 17, 12, '#647085');
+  c.fillRect(38, 16, 3, 3, '#4c5566');
+  c.set(39, 16, '#9aa5b8');
+
+  // Dark ergonomic rolling chair tucked in front
+  c.fillRect(22, 21, 14, 10, P.outline);
+  c.fillRect(23, 22, 12, 8, '#3f4759');
+  c.hline(23, 22, 12, '#636e87');
+  c.hline(23, 29, 12, '#2a303d');
+
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// 5. Avatar Spritesheets (64x128: 4 cols x 4 rows of 16x32 frames, 6 skins)
 // Row 0 = down, Row 1 = up, Row 2 = left, Row 3 = right
 // Cols: 0 = idle, 1 = walkA, 2 = idle, 3 = walkB
 // ---------------------------------------------------------------------------
 
-function drawAvatarFrame(direction, col) {
+const AVATAR_SKIN_PALETTES = {
+  indigo: {
+    hairDark: P.hairDark,
+    hairMid: P.hairMid,
+    hairLight: P.hairLight,
+    hoodieDark: P.hoodieDark,
+    hoodieMid: P.hoodieMid,
+    hoodieLight: P.hoodieLight,
+    cord: '#e0e7ff',
+  },
+  emerald: {
+    hairDark: '#17151c',
+    hairMid: '#292630',
+    hairLight: '#423e4d',
+    hoodieDark: '#047857',
+    hoodieMid: '#10b981',
+    hoodieLight: '#34d399',
+    cord: '#d1fae5',
+  },
+  coral: {
+    hairDark: '#6e4326',
+    hairMid: '#9a633e',
+    hairLight: '#bd8056',
+    hoodieDark: '#c2410c',
+    hoodieMid: '#f97316',
+    hoodieLight: '#fb923c',
+    cord: '#ffedd5',
+  },
+  amber: {
+    hairDark: '#14161c',
+    hairMid: '#232732',
+    hairLight: '#3c4252',
+    hoodieDark: '#a16207',
+    hoodieMid: '#eab308',
+    hoodieLight: '#facc15',
+    cord: '#fef9c3',
+  },
+  sky: {
+    hairDark: '#7d3017',
+    hairMid: '#b84b27',
+    hairLight: '#d9683b',
+    hoodieDark: '#0369a1',
+    hoodieMid: '#0ea5e9',
+    hoodieLight: '#38bdf8',
+    cord: '#e0f2fe',
+  },
+  plum: {
+    hairDark: '#a67e2a',
+    hairMid: '#d9ad48',
+    hairLight: '#f2cd6d',
+    hoodieDark: '#6b21a8',
+    hoodieMid: '#9333ea',
+    hoodieLight: '#a855f7',
+    cord: '#f3e8ff',
+  },
+};
+
+function drawAvatarFrame(direction, col, skin = AVATAR_SKIN_PALETTES.indigo) {
   const f = new PixelCanvas(16, 32);
 
   // Walk cycle bob & leg offset
@@ -1417,37 +2080,37 @@ function drawAvatarFrame(direction, col) {
   // --- Hoodie Torso (y = 16..23 + bob) ---
   const ty = 16 + bob;
   if (direction === 'down' || direction === 'up') {
-    sprite.fillRect(4, ty, 8, 8, P.hoodieMid);
-    sprite.hline(5, ty, 6, P.hoodieLight);
-    sprite.vline(11, ty + 1, 6, P.hoodieDark);
-    sprite.hline(4, ty + 7, 8, P.hoodieDark);
+    sprite.fillRect(4, ty, 8, 8, skin.hoodieMid);
+    sprite.hline(5, ty, 6, skin.hoodieLight);
+    sprite.vline(11, ty + 1, 6, skin.hoodieDark);
+    sprite.hline(4, ty + 7, 8, skin.hoodieDark);
     // Arms with gentle swing
     const lArmY = ty + 1 + (isStepB ? -1 : isStepA ? 1 : 0);
     const rArmY = ty + 1 + (isStepA ? -1 : isStepB ? 1 : 0);
-    sprite.fillRect(3, lArmY, 2, 5, P.hoodieLight);
+    sprite.fillRect(3, lArmY, 2, 5, skin.hoodieLight);
     sprite.set(3, lArmY + 5, P.skinLight);
-    sprite.fillRect(11, rArmY, 2, 5, P.hoodieDark);
+    sprite.fillRect(11, rArmY, 2, 5, skin.hoodieDark);
     sprite.set(12, rArmY + 5, P.skinMid);
 
     if (direction === 'down') {
       // Hoodie drawstrings & front pocket
-      sprite.vline(7, ty + 1, 3, '#e0e7ff');
-      sprite.vline(9, ty + 1, 3, '#e0e7ff');
-      sprite.hline(6, ty + 5, 4, P.hoodieDark);
+      sprite.vline(7, ty + 1, 3, skin.cord);
+      sprite.vline(9, ty + 1, 3, skin.cord);
+      sprite.hline(6, ty + 5, 4, skin.hoodieDark);
     } else {
       // Hood resting on back
-      sprite.fillRect(5, ty, 6, 3, P.hoodieDark);
-      sprite.hline(6, ty + 1, 4, P.hoodieMid);
+      sprite.fillRect(5, ty, 6, 3, skin.hoodieDark);
+      sprite.hline(6, ty + 1, 4, skin.hoodieMid);
     }
   } else {
     // Side torso
-    sprite.fillRect(5, ty, 6, 8, P.hoodieMid);
-    sprite.vline(direction === 'left' ? 5 : 10, ty, 7, P.hoodieLight);
-    sprite.vline(direction === 'left' ? 10 : 5, ty, 7, P.hoodieDark);
+    sprite.fillRect(5, ty, 6, 8, skin.hoodieMid);
+    sprite.vline(direction === 'left' ? 5 : 10, ty, 7, skin.hoodieLight);
+    sprite.vline(direction === 'left' ? 10 : 5, ty, 7, skin.hoodieDark);
     // Swinging side arm
     const armOffset = isStepA ? 1 : isStepB ? -1 : 0;
     const armX = 7 + armOffset;
-    sprite.fillRect(armX, ty + 2, 2, 5, P.hoodieLight);
+    sprite.fillRect(armX, ty + 2, 2, 5, skin.hoodieLight);
     sprite.set(armX, ty + 7, P.skinLight);
   }
 
@@ -1460,14 +2123,14 @@ function drawAvatarFrame(direction, col) {
   sprite.hline(4, hy + 10, 8, P.skinMid);
 
   if (direction === 'down') {
-    // Full chestnut hair crown + side bangs
-    sprite.fillRect(4, hy, 8, 4, P.hairMid);
-    sprite.fillRect(3, hy + 1, 10, 4, P.hairMid);
-    sprite.hline(5, hy + 1, 6, P.hairLight);
-    sprite.set(3, hy + 5, P.hairDark);
-    sprite.set(12, hy + 5, P.hairDark);
-    sprite.set(5, hy + 4, P.hairDark);
-    sprite.set(10, hy + 4, P.hairDark);
+    // Hair crown + side bangs
+    sprite.fillRect(4, hy, 8, 4, skin.hairMid);
+    sprite.fillRect(3, hy + 1, 10, 4, skin.hairMid);
+    sprite.hline(5, hy + 1, 6, skin.hairLight);
+    sprite.set(3, hy + 5, skin.hairDark);
+    sprite.set(12, hy + 5, skin.hairDark);
+    sprite.set(5, hy + 4, skin.hairDark);
+    sprite.set(10, hy + 4, skin.hairDark);
     // Cute expressive chibi eyes
     sprite.fillRect(5, hy + 6, 2, 2, '#1e2230');
     sprite.set(5, hy + 6, '#ffffff');
@@ -1478,30 +2141,30 @@ function drawAvatarFrame(direction, col) {
     sprite.set(11, hy + 8, '#f2a799');
   } else if (direction === 'up') {
     // Full back of hair with highlight arc
-    sprite.fillRect(4, hy, 8, 10, P.hairMid);
-    sprite.fillRect(3, hy + 2, 10, 8, P.hairMid);
-    sprite.hline(5, hy + 1, 6, P.hairLight);
-    sprite.hline(4, hy + 2, 3, P.hairLight);
-    sprite.hline(4, hy + 9, 8, P.hairDark);
+    sprite.fillRect(4, hy, 8, 10, skin.hairMid);
+    sprite.fillRect(3, hy + 2, 10, 8, skin.hairMid);
+    sprite.hline(5, hy + 1, 6, skin.hairLight);
+    sprite.hline(4, hy + 2, 3, skin.hairLight);
+    sprite.hline(4, hy + 9, 8, skin.hairDark);
     sprite.hline(5, hy + 10, 6, P.skinShade);
   } else if (direction === 'left') {
     // Side hair (back on right, bangs on left)
-    sprite.fillRect(4, hy, 8, 4, P.hairMid);
-    sprite.fillRect(7, hy + 2, 6, 7, P.hairMid);
-    sprite.fillRect(9, hy + 4, 4, 6, P.hairDark);
-    sprite.hline(5, hy + 1, 5, P.hairLight);
-    sprite.set(4, hy + 4, P.hairMid);
+    sprite.fillRect(4, hy, 8, 4, skin.hairMid);
+    sprite.fillRect(7, hy + 2, 6, 7, skin.hairMid);
+    sprite.fillRect(9, hy + 4, 4, 6, skin.hairDark);
+    sprite.hline(5, hy + 1, 5, skin.hairLight);
+    sprite.set(4, hy + 4, skin.hairMid);
     // Side eye facing left
     sprite.fillRect(5, hy + 6, 2, 2, '#1e2230');
     sprite.set(5, hy + 6, '#ffffff');
     sprite.set(4, hy + 8, '#f2a799');
   } else {
     // Side hair facing right (mirrored)
-    sprite.fillRect(4, hy, 8, 4, P.hairMid);
-    sprite.fillRect(3, hy + 2, 6, 7, P.hairMid);
-    sprite.fillRect(3, hy + 4, 4, 6, P.hairDark);
-    sprite.hline(6, hy + 1, 5, P.hairLight);
-    sprite.set(11, hy + 4, P.hairMid);
+    sprite.fillRect(4, hy, 8, 4, skin.hairMid);
+    sprite.fillRect(3, hy + 2, 6, 7, skin.hairMid);
+    sprite.fillRect(3, hy + 4, 4, 6, skin.hairDark);
+    sprite.hline(6, hy + 1, 5, skin.hairLight);
+    sprite.set(11, hy + 4, skin.hairMid);
     // Side eye facing right
     sprite.fillRect(9, hy + 6, 2, 2, '#1e2230');
     sprite.set(10, hy + 6, '#ffffff');
@@ -1513,13 +2176,13 @@ function drawAvatarFrame(direction, col) {
   return f;
 }
 
-function buildAvatarSpritesheet() {
+function buildAvatarSpritesheet(skin = AVATAR_SKIN_PALETTES.indigo) {
   // 64x128 (4 cols x 4 rows of 16x32)
   const sheet = new PixelCanvas(64, 128);
   const directions = ['down', 'up', 'left', 'right'];
   for (let row = 0; row < directions.length; row += 1) {
     for (let col = 0; col < 4; col += 1) {
-      const frame = drawAvatarFrame(directions[row], col);
+      const frame = drawAvatarFrame(directions[row], col, skin);
       sheet.blit(frame, col * 16, row * 32);
     }
   }
@@ -1538,7 +2201,9 @@ function saveCanvas(filePath, canvas) {
 }
 
 function main() {
+  const indigoSheet = buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.indigo);
   const outputs = [
+    // Phase 0 urban street assets
     saveCanvas(resolve(ASSETS_DIR, 'tileset-urban-16.png'), buildExtrudedTileset()),
     saveCanvas(resolve(PROPS_DIR, 'brick_wall.png'), buildBrickWallBuilding()),
     saveCanvas(resolve(PROPS_DIR, 'awning.png'), buildAwning()),
@@ -1551,7 +2216,40 @@ function main() {
     saveCanvas(resolve(PROPS_DIR, 'tree.png'), buildTree()),
     saveCanvas(resolve(PROPS_DIR, 'cafe_table.png'), buildCafeTable()),
     saveCanvas(resolve(PROPS_DIR, 'free_lot_sign.png'), buildFreeLotSign()),
-    saveCanvas(resolve(SPRITES_DIR, 'avatar_base.png'), buildAvatarSpritesheet()),
+    saveCanvas(resolve(SPRITES_DIR, 'avatar_base.png'), indigoSheet),
+
+    // Phase 1 store interior tileset & props
+    saveCanvas(resolve(ASSETS_DIR, 'tileset-interior-16.png'), buildExtrudedInteriorTileset()),
+    saveCanvas(resolve(PROPS_DIR, 'glass_partition.png'), buildGlassPartition()),
+    saveCanvas(resolve(PROPS_DIR, 'demo_kiosk.png'), buildDemoKiosk()),
+    saveCanvas(resolve(PROPS_DIR, 'feature_board.png'), buildFeatureBoard()),
+    saveCanvas(resolve(PROPS_DIR, 'reception_desk.png'), buildReceptionDesk()),
+    saveCanvas(resolve(PROPS_DIR, 'lounge_sofa.png'), buildLoungeSofa()),
+    saveCanvas(resolve(PROPS_DIR, 'office_table.png'), buildOfficeTable()),
+    saveCanvas(resolve(PROPS_DIR, 'office_desk.png'), buildOfficeDesk()),
+
+    // Phase 1 avatar skins (6 chibi variations)
+    saveCanvas(resolve(SPRITES_DIR, 'avatar_indigo.png'), indigoSheet),
+    saveCanvas(
+      resolve(SPRITES_DIR, 'avatar_emerald.png'),
+      buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.emerald),
+    ),
+    saveCanvas(
+      resolve(SPRITES_DIR, 'avatar_coral.png'),
+      buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.coral),
+    ),
+    saveCanvas(
+      resolve(SPRITES_DIR, 'avatar_amber.png'),
+      buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.amber),
+    ),
+    saveCanvas(
+      resolve(SPRITES_DIR, 'avatar_sky.png'),
+      buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.sky),
+    ),
+    saveCanvas(
+      resolve(SPRITES_DIR, 'avatar_plum.png'),
+      buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.plum),
+    ),
   ];
 
   for (const out of outputs) {

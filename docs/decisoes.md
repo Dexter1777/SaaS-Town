@@ -35,6 +35,14 @@ Este documento registra as decisões técnicas, fontes de verdade, validação d
 - Os dados de layout, spawn e caixas de colisão vivem em `packages/shared/src/mapLayout.ts` como fonte única de verdade (reutilizável pelo servidor autoritativo na Fase 1+).
 - Os 4 seeds de demonstração (`FlowCRM`, `MailSpark`, `MetricPulse`, `SyncAI`) estão marcados com `isDemo: true`, sem captura de leads e sem exposição de `coupon_code` em DTOs públicos.
 
+## Decisões da Fase 1 (Cidade básica)
+
+- **Bloqueio bidirecional por `guestId` (`actorKey`):** na Fase 1, bloqueios são persistidos na tabela SQLite `user_blocks(blocker_key, blocked_key)` (com chave composta), aplicando-se nos dois sentidos (nem A vê chat/balões de B nem B vê os de A) e notificando ambos via `safety:block_updated`. O modelo foi mantido simples para migrar/somar `userId` na Fase 2 quando entrarem contas autenticadas.
+- **Servidor autoritativo com *swept sub-stepping* de 4 px:** `apps/server/src/realtime/socketServer.ts` valida limites, velocidade (`PLAYER_MAX_SPEED_PX_PER_SEC = 144`) e executa `resolveMovementCollision` (compartilhado em `packages/shared`) em subpassos de até `4 px`, impedindo tunelamento através da divisória de vidro de `16 px` da loja `FlowCRM` e emitindo `player:position_corrected` quando há divergência > `24 px` ou tentativa de sair dos limites.
+- **Grade espacial (`SpatialGrid`) na rua:** consultas de proximidade na `street:main` usam `SpatialGrid` (célula `160 px`) com raio de `320 px` (`20 tiles`) para entrega de `chat:message` e `640 px` para broadcast de `player:moved`, mantendo tráfego controlado.
+- **Roteador SPA leve + Open Graph escapado contra XSS:** `apps/web/src/router.ts` usa History API sem dependência pesada (`/`, `/lojas`, `/loja/:slug`, e `/?loja=<slug>`). No servidor, `GET /loja/:slug` (`apps/server/src/routes/openGraph.ts`) injeta meta tags `og:title`, `og:description`, `og:type`, `og:url` e `og:image` escapadas contra XSS (e injeta no `apps/web/dist/index.html` em produção quando disponível).
+- **Fallback gracioso offline:** caso o servidor ou o proxy `/api`/`/socket.io` esteja indisponível, o cliente mantém a exploração local da Rua 1 e da loja demonstração `FlowCRM` sem crash, informando claramente o estado da conexão.
+
 ## Validação do Phaser 4 (`4.3.0`)
 
 Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/phaser/skills/` e validando com `typecheck`, `test` e `build` em `@saas-town/web`):
@@ -51,9 +59,9 @@ Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/
 
 Para destravar a Fase 0 sem custo e sem risco de licença ou redistribuição em repositório público, adotou-se arte **autoral 16×16** programática/modular (`apps/web/scripts/generate-assets.mjs`, PNGs em `apps/web/public/assets/`) atrás de `apps/web/src/game/assets/assetManifest.ts`, permitindo troca futura por pack comercial licenciado ou arte manual polida em Aseprite/LibreSprite sem alterar a lógica do jogo.
 
-Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **15 IDs lógicos** de `AssetLogicalId` iniciam como `provisório`:
+Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **25 IDs lógicos** de `AssetLogicalId` e as **6 skins de avatar chibi** iniciam como `provisório`:
 
-| ID lógico | Dimensão base | Status | Origem na Fase 0 | Pendência para versão final |
+| ID lógico / Skin | Dimensão base | Status | Origem (Fases 0–1) | Pendência para versão final |
 |---|---|---|---|---|
 | `brick_wall` | 112×112 (`image`) | `provisório` | Prop autoral `props/brick_wall.png` | Refinamento manual de textura/variações de tijolo ou pack comercial licenciado |
 | `awning` | 96×16 (`image`) | `provisório` | Prop autoral `props/awning.png` (tintável) | Variantes de cor e sombra mais rica para fachadas comerciais |
@@ -70,5 +78,21 @@ Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada c
 | `tree` | 32×48 (`image`) | `provisório` | Prop autoral `props/tree.png` | Variações de copa/espécie e leve balanço opcional |
 | `cafe_table` | 32×32 (`image`) | `provisório` | Prop autoral `props/cafe_table.png` | Variantes com guarda-sol e assentos adicionais |
 | `free_lot_sign` | 48×32 (`image`) | `provisório` | Prop autoral `props/free_lot_sign.png` | Placa final de disponibilidade/reserva para lotes livres |
+| `interior_wood` | 16×16 (`tile`, idx 0/1) | `provisório` | `tileset-interior-16.png` (72×36, `margin: 1, spacing: 2`) | Variações de régua/brilho de piso de madeira para showroom |
+| `interior_carpet` | 16×16 (`tile`, idx 2/3) | `provisório` | `tileset-interior-16.png` (72×36, `margin: 1, spacing: 2`) | Trama/sombra mais rica no carpete do escritório |
+| `interior_wall` | 16×16 (`tile`, idx 4/5) | `provisório` | `tileset-interior-16.png` (72×36, `margin: 1, spacing: 2`) | Textura de parede bege, rodapé e opções de tema por loja |
+| `glass_partition` | 32×32 (`image`) | `provisório` | Prop autoral `props/glass_partition.png` | Reflexos/transparência refinados da divisória showroom/escritório |
+| `demo_kiosk` | 32×32 (`image`) | `provisório` | Prop autoral `props/demo_kiosk.png` | Variações de tela/dashboard e destaque visual interativo |
+| `feature_board` | 80×32 (`image`) | `provisório` | Prop autoral `props/feature_board.png` | Mural de cortiça/post-its refinado conforme `flowcrm_saas_store_interior.jpg` |
+| `reception_desk` | 80×32 (`image`) | `provisório` | Prop autoral `props/reception_desk.png` | Balcão 24/7 detalhado com monitor e planta |
+| `lounge_sofa` | 48×64 (`image`) | `provisório` | Prop autoral `props/lounge_sofa.png` | Conjunto de sofá/tapete/mesinha com sombreamento 3/4 polido |
+| `office_table` | 96×48 (`image`) | `provisório` | Prop autoral `props/office_table.png` | Mesa de reunião com cadeiras e notebook refinados |
+| `office_desk` | 80×32 (`image`) | `provisório` | Prop autoral `props/office_desk.png` | Escrivaninha do founder com 2 monitores e acessórios |
+| `avatar_indigo` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `indigo` (`sprites/avatar_indigo.png`) | Versão final polida / customização modular |
+| `avatar_emerald` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `emerald` (`sprites/avatar_emerald.png`) | Versão final polida / customização modular |
+| `avatar_coral` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `coral` (`sprites/avatar_coral.png`) | Versão final polida / customização modular |
+| `avatar_amber` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `amber` (`sprites/avatar_amber.png`) | Versão final polida / customização modular |
+| `avatar_sky` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `sky` (`sprites/avatar_sky.png`) | Versão final polida / customização modular |
+| `avatar_plum` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `plum` (`sprites/avatar_plum.png`) | Versão final polida / customização modular |
 
 > **Nota de versionamento:** os arquivos de referência `docs/design-v2.pdf`, `docs/conceitos/saas_town_exterior_street.jpg` e `docs/conceitos/flowcrm_saas_store_interior.jpg` estão versionados em `docs/` no commit inicial da Fase 0.

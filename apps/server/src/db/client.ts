@@ -3,7 +3,11 @@ import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema.js';
-import { CREATE_SAAS_STORES_TABLE_SQL } from './schema.js';
+import {
+  CREATE_REPORTS_TABLE_SQL,
+  CREATE_SAAS_STORES_TABLE_SQL,
+  CREATE_USER_BLOCKS_TABLE_SQL,
+} from './schema.js';
 
 export const DEFAULT_DATABASE_PATH = './data/saas-town.sqlite';
 
@@ -14,6 +18,29 @@ export interface DatabaseClient {
   sqlite: Database.Database;
   databasePath: string;
   close: () => void;
+}
+
+interface TableColumnInfo {
+  name: string;
+}
+
+/**
+ * Migracao aditiva segura para bancos SQLite locais criados na Fase 0.
+ * Adiciona colunas novas de `saas_stores` apenas se ainda nao existirem.
+ */
+function ensureSaasStoresColumns(sqlite: Database.Database): void {
+  const columns = sqlite.pragma('table_info(saas_stores)') as TableColumnInfo[];
+  const existing = new Set(columns.map((col) => col.name));
+
+  if (!existing.has('highlights_json')) {
+    sqlite.exec("ALTER TABLE saas_stores ADD COLUMN highlights_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!existing.has('demo_url')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN demo_url TEXT;');
+  }
+  if (!existing.has('has_interior')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN has_interior INTEGER NOT NULL DEFAULT 0;');
+  }
 }
 
 export function createDatabase(
@@ -34,6 +61,9 @@ export function createDatabase(
   sqlite.pragma('foreign_keys = ON');
 
   sqlite.exec(CREATE_SAAS_STORES_TABLE_SQL);
+  ensureSaasStoresColumns(sqlite);
+  sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
+  sqlite.exec(CREATE_REPORTS_TABLE_SQL);
 
   const db = drizzle(sqlite, { schema });
 

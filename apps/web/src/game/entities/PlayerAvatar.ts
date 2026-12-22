@@ -1,4 +1,5 @@
 import {
+  type AvatarSkinId,
   BLOCK0_LAYOUT,
   clampPositionToBounds,
   type Direction,
@@ -9,15 +10,38 @@ import {
   resolveMovementCollision,
 } from '@saas-town/shared';
 import Phaser from 'phaser';
-import { AVATAR_SHEET_META } from '../assets/assetManifest.js';
 import { computeMovementDirection, computeYSortDepth, DEPTH_DECAL } from '../map/renderMath.js';
+import { SpeechBubble } from '../ui/SpeechBubble.js';
+import {
+  ensureAvatarSkinAnimations,
+  getAvatarIdleFrame,
+  getAvatarTextureKey,
+  getAvatarWalkAnimKey,
+  isTextInputFocused,
+} from './avatarAnimations.js';
 
-const WALK_ANIM_PREFIX = 'avatar-walk-';
-const DIRECTIONS: readonly Direction[] = ['down', 'up', 'left', 'right'];
 const TARGET_ARRIVAL_PX = 2;
 const BLOCKED_EPSILON_PX = 0.08;
+const MOVE_EMIT_INTERVAL_MS = 66; // ~15 Hz
 
-interface WasdKeys {
+export interface PlayerMoveSnapshot {
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+}
+
+export interface PlayerAvatarOptions {
+  skin?: AvatarSkinId;
+  worldBounds?: Rect;
+  onMoveEmit?: (snapshot: PlayerMoveSnapshot) => void;
+}
+
+interface MovementKeys {
+  up: Phaser.Input.Keyboard.Key;
+  down: Phaser.Input.Keyboard.Key;
+  left: Phaser.Input.Keyboard.Key;
+  right: Phaser.Input.Keyboard.Key;
   W: Phaser.Input.Keyboard.Key;
   A: Phaser.Input.Keyboard.Key;
   S: Phaser.Input.Keyboard.Key;
@@ -28,19 +52,34 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
   private worldX: number;
   private worldY: number;
   private direction: Direction = 'down';
+  private skin: AvatarSkinId;
   private walkTarget: Phaser.Math.Vector2 | null = null;
   private readonly solidRects: readonly Rect[];
-  private readonly cursors: Phaser.Types.Input.Keyboard.CursorKeys | null;
-  private readonly wasd: WasdKeys | null;
+  private readonly worldBounds: Rect;
+  private readonly keys: MovementKeys | null;
   private readonly targetMarker: Phaser.GameObjects.Graphics;
+  private readonly speechBubble: SpeechBubble;
+  private readonly onMoveEmit?: (snapshot: PlayerMoveSnapshot) => void;
   private markerPulseMs = 0;
+  private moveEmitElapsedMs = 0;
+  private wasMovingLastFrame = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, solidRects: readonly Rect[]) {
-    super(scene, Math.round(x), Math.round(y), AVATAR_SHEET_META.key, 0);
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    solidRects: readonly Rect[],
+    options: PlayerAvatarOptions = {},
+  ) {
+    const initialSkin = options.skin ?? 'indigo';
+    super(scene, Math.round(x), Math.round(y), getAvatarTextureKey(initialSkin), 0);
 
     this.worldX = x;
     this.worldY = y;
+    this.skin = initialSkin;
     this.solidRects = solidRects;
+    this.worldBounds = options.worldBounds ?? BLOCK0_LAYOUT.worldBounds;
+    this.onMoveEmit = options.onMoveEmit;
 
     // Regra Phaser 4: Game Object customizado precisa registrar-se na Scene para preUpdate/animações.
     scene.add.existing(this);
@@ -49,43 +88,32 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
     this.setVertexRoundMode('fullAuto');
     this.setDepth(computeYSortDepth(this.worldY));
 
-    PlayerAvatar.ensureAnimations(scene);
+    ensureAvatarSkinAnimations(scene, this.skin);
 
+    // enableCapture=false para nunca impedir digitação no chat ou em modais HTML
     if (scene.input.keyboard) {
-      this.cursors = scene.input.keyboard.createCursorKeys();
-      this.wasd = {
-        W: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-        A: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
-        S: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
-        D: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
+      const kb = scene.input.keyboard;
+      const KC = Phaser.Input.Keyboard.KeyCodes;
+      this.keys = {
+        up: kb.addKey(KC.UP, false),
+        down: kb.addKey(KC.DOWN, false),
+        left: kb.addKey(KC.LEFT, false),
+        right: kb.addKey(KC.RIGHT, false),
+        W: kb.addKey(KC.W, false),
+        A: kb.addKey(KC.A, false),
+        S: kb.addKey(KC.S, false),
+        D: kb.addKey(KC.D, false),
       };
     } else {
-      this.cursors = null;
-      this.wasd = null;
+      this.keys = null;
     }
 
     this.targetMarker = scene.add.graphics();
     this.targetMarker.setDepth(DEPTH_DECAL + 2);
     this.targetMarker.setVisible(false);
-  }
 
-  private static ensureAnimations(scene: Phaser.Scene): void {
-    for (const dir of DIRECTIONS) {
-      const animKey = `${WALK_ANIM_PREFIX}${dir}`;
-      if (scene.anims.exists(animKey)) {
-        continue;
-      }
-
-      const animSpec = AVATAR_SHEET_META.animations[dir];
-      scene.anims.create({
-        key: animKey,
-        frames: scene.anims.generateFrameNumbers(AVATAR_SHEET_META.key, {
-          frames: [...animSpec.walkFrames],
-        }),
-        frameRate: 8,
-        repeat: -1,
-      });
-    }
+    this.speechBubble = new SpeechBubble(scene, this.worldX, this.worldY);
+    this.speechBubble.follow(this.worldX, this.worldY);
   }
 
   public getWorldPosition(): Point {
@@ -96,10 +124,40 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
     return this.direction;
   }
 
+  public setSkin(skin: AvatarSkinId): void {
+    if (skin === this.skin) {
+      return;
+    }
+    this.skin = skin;
+    ensureAvatarSkinAnimations(this.scene, this.skin);
+    const playing = this.anims.isPlaying;
+    this.setTexture(getAvatarTextureKey(this.skin), getAvatarIdleFrame(this.direction));
+    if (playing) {
+      this.play(getAvatarWalkAnimKey(this.skin, this.direction), true);
+    }
+  }
+
+  public setPositionImmediate(x: number, y: number, direction?: Direction): void {
+    const clamped = clampPositionToBounds({ x, y }, this.worldBounds, PLAYER_HITBOX);
+    this.worldX = clamped.x;
+    this.worldY = clamped.y;
+    if (direction) {
+      this.direction = direction;
+    }
+    this.clearWalkTarget();
+    this.setPosition(Math.round(this.worldX), Math.round(this.worldY));
+    this.setDepth(computeYSortDepth(this.worldY));
+    this.speechBubble.follow(this.worldX, this.worldY);
+  }
+
+  public showSpeechBubble(text: string): void {
+    this.speechBubble.show(text);
+  }
+
   public setWalkTarget(targetX: number, targetY: number): void {
     const clamped = clampPositionToBounds(
       { x: targetX, y: targetY },
-      BLOCK0_LAYOUT.worldBounds,
+      this.worldBounds,
       PLAYER_HITBOX,
     );
     this.walkTarget = new Phaser.Math.Vector2(Math.round(clamped.x), Math.round(clamped.y));
@@ -118,12 +176,11 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
       return;
     }
 
-    const kbInput = this.readKeyboardVector();
+    const kbInput = isTextInputFocused() ? { x: 0, y: 0 } : this.readKeyboardVector();
     let desiredDx = 0;
     let desiredDy = 0;
 
     if (kbInput.x !== 0 || kbInput.y !== 0) {
-      // Teclado tem prioridade imediata e cancela clique/toque para andar.
       if (this.walkTarget) {
         this.clearWalkTarget();
       }
@@ -152,7 +209,7 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
         { x: this.worldX, y: this.worldY },
         { x: this.worldX + desiredDx, y: this.worldY + desiredDy },
         this.solidRects,
-        BLOCK0_LAYOUT.worldBounds,
+        this.worldBounds,
         PLAYER_HITBOX,
       );
 
@@ -166,7 +223,6 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
     if (this.walkTarget) {
       if (movedDistance < BLOCKED_EPSILON_PX) {
-        // Parar de forma limpa se bloqueado por um colisor
         this.clearWalkTarget();
       } else {
         this.markerPulseMs += deltaMs;
@@ -174,9 +230,10 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
       }
     }
 
-    if (movedDistance > 0.01) {
+    const isMovingNow = movedDistance > 0.01;
+    if (isMovingNow) {
       this.direction = computeMovementDirection(movedDx, movedDy, this.direction);
-      this.play(`${WALK_ANIM_PREFIX}${this.direction}`, true);
+      this.play(getAvatarWalkAnimKey(this.skin, this.direction), true);
     } else {
       if (desiredDx !== 0 || desiredDy !== 0) {
         this.direction = computeMovementDirection(desiredDx, desiredDy, this.direction);
@@ -184,18 +241,46 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
       if (this.anims.isPlaying) {
         this.stop();
       }
-      this.setFrame(AVATAR_SHEET_META.animations[this.direction].idleFrame);
+      this.setFrame(getAvatarIdleFrame(this.direction));
     }
 
     this.setPosition(Math.round(this.worldX), Math.round(this.worldY));
     this.setDepth(computeYSortDepth(this.worldY));
+    this.speechBubble.follow(this.worldX, this.worldY);
+    this.speechBubble.tick(deltaMs);
+
+    if (this.onMoveEmit) {
+      this.moveEmitElapsedMs += deltaMs;
+      if (isMovingNow && this.moveEmitElapsedMs >= MOVE_EMIT_INTERVAL_MS) {
+        this.moveEmitElapsedMs = 0;
+        this.onMoveEmit({
+          x: Math.round(this.worldX),
+          y: Math.round(this.worldY),
+          direction: this.direction,
+          isMoving: true,
+        });
+      } else if (!isMovingNow && this.wasMovingLastFrame) {
+        this.moveEmitElapsedMs = 0;
+        this.onMoveEmit({
+          x: Math.round(this.worldX),
+          y: Math.round(this.worldY),
+          direction: this.direction,
+          isMoving: false,
+        });
+      }
+    }
+
+    this.wasMovingLastFrame = isMovingNow;
   }
 
   private readKeyboardVector(): Point {
-    const left = Boolean(this.cursors?.left.isDown || this.wasd?.A.isDown);
-    const right = Boolean(this.cursors?.right.isDown || this.wasd?.D.isDown);
-    const up = Boolean(this.cursors?.up.isDown || this.wasd?.W.isDown);
-    const down = Boolean(this.cursors?.down.isDown || this.wasd?.S.isDown);
+    if (!this.keys) {
+      return { x: 0, y: 0 };
+    }
+    const left = this.keys.left.isDown || this.keys.A.isDown;
+    const right = this.keys.right.isDown || this.keys.D.isDown;
+    const up = this.keys.up.isDown || this.keys.W.isDown;
+    const down = this.keys.down.isDown || this.keys.S.isDown;
 
     return {
       x: (right ? 1 : 0) - (left ? 1 : 0),
@@ -224,6 +309,7 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
   public override destroy(fromScene?: boolean): void {
     this.targetMarker.destroy();
+    this.speechBubble.destroy(true);
     super.destroy(fromScene);
   }
 }

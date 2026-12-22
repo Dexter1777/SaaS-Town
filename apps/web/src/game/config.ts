@@ -1,10 +1,15 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene.js';
+import { StoreInteriorScene } from './scenes/StoreInteriorScene.js';
 import { StreetProtoScene } from './scenes/StreetProtoScene.js';
 
 export interface SaaSTownGameHandle {
   game: Phaser.Game;
   cleanup: () => void;
+}
+
+export interface CreateGameOptions {
+  initialStoreSlug?: string | null;
 }
 
 function readContainerSize(parent: HTMLElement): { width: number; height: number } {
@@ -15,9 +20,12 @@ function readContainerSize(parent: HTMLElement): { width: number; height: number
 
 /**
  * Inicializa a instância do Phaser 4.3.0 com pixel art nítida, `Phaser.Scale.NONE`
- * e resize sincronizado ao container (zoom inteiro controlado na cena via `computeIntegerZoom`).
+ * e resize sincronizado ao container (zoom inteiro controlado nas cenas via `computeIntegerZoom`).
  */
-export function createSaaSTownGame(parent: HTMLElement): SaaSTownGameHandle {
+export function createSaaSTownGame(
+  parent: HTMLElement,
+  options: CreateGameOptions = {},
+): SaaSTownGameHandle {
   // Garante zero canvases residuais antes de montar (ex.: React StrictMode / HMR)
   parent.replaceChildren();
 
@@ -37,7 +45,12 @@ export function createSaaSTownGame(parent: HTMLElement): SaaSTownGameHandle {
       width: initial.width,
       height: initial.height,
     },
-    scene: [BootScene, StreetProtoScene],
+    callbacks: {
+      preBoot: (bootGame) => {
+        bootGame.registry.set('initialStoreSlug', options.initialStoreSlug ?? null);
+      },
+    },
+    scene: [BootScene, StreetProtoScene, StoreInteriorScene],
     banner: false,
   };
 

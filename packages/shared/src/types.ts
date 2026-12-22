@@ -1,3 +1,5 @@
+import type { AVATAR_SKIN_IDS, STREET_ROOM_ID } from './constants.js';
+
 export type Direction = 'down' | 'up' | 'left' | 'right';
 
 export type AssetLogicalId =
@@ -15,7 +17,21 @@ export type AssetLogicalId =
   | 'crosswalk'
   | 'tree'
   | 'cafe_table'
-  | 'free_lot_sign';
+  | 'free_lot_sign'
+  | 'interior_wood'
+  | 'interior_carpet'
+  | 'interior_wall'
+  | 'glass_partition'
+  | 'demo_kiosk'
+  | 'feature_board'
+  | 'reception_desk'
+  | 'lounge_sofa'
+  | 'office_table'
+  | 'office_desk';
+
+export type AvatarSkinId = (typeof AVATAR_SKIN_IDS)[number];
+
+export type RoomId = typeof STREET_ROOM_ID | `store:${string}`;
 
 export interface Point {
   x: number;
@@ -52,7 +68,14 @@ export type PropColliderKind =
   | 'car'
   | 'billboard_street'
   | 'bus_stop'
-  | 'cafe_table';
+  | 'cafe_table'
+  | 'interior_wall'
+  | 'glass_partition'
+  | 'demo_kiosk'
+  | 'reception_desk'
+  | 'lounge_sofa'
+  | 'office_table'
+  | 'office_desk';
 
 export interface NamedCollider {
   id: string;
@@ -98,24 +121,113 @@ export interface BlockCollisionMap {
   colliders: NamedCollider[];
 }
 
-export interface DemoStoreSeed {
+export interface PlayerProfile {
+  actorKey: string;
+  displayName: string;
+  skin: AvatarSkinId;
+  intentTag: string;
+}
+
+export interface PlayerSnapshot extends PlayerProfile {
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+  roomId: RoomId;
+}
+
+export interface ChatMessagePayload {
+  id: string;
+  senderKey: string;
+  senderName: string;
+  senderSkin: AvatarSkinId;
+  roomId: RoomId;
+  text: string;
+  bubbleText: string;
+  timestamp: string;
+}
+
+export type ReportTargetType = 'chat_message' | 'user' | 'store';
+
+/**
+ * DTOs públicos de loja (Regra 3):
+ * Nunca expõem `couponCode`, `coupon_code`, leads ou e-mails.
+ */
+export interface PublicStoreSummary {
   slug: string;
   name: string;
   tagline: string;
   description: string;
+  highlights: string[];
   streetId: string;
   streetName: string;
   lotIndex: number | null;
   category: string;
   websiteUrl: string;
+  demoUrl: string | null;
+  accentColor: string;
+  isDemo: boolean;
+  couponDescription: string | null;
+  hasInterior: boolean;
+}
+
+export type PublicStoreDetail = PublicStoreSummary;
+
+export interface DemoStoreSeed {
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  highlights: readonly string[];
+  streetId: string;
+  streetName: string;
+  lotIndex: number | null;
+  category: string;
+  websiteUrl: string;
+  demoUrl: string | null;
   accentColor: string;
   isDemo: true;
   couponDescription: string | null;
+  hasInterior: boolean;
+}
+
+export type InteriorHotspotKind =
+  | 'kiosk_demo'
+  | 'kiosk_value'
+  | 'kiosk_coupon'
+  | 'feature_board'
+  | 'reception'
+  | 'office_table'
+  | 'exit';
+
+export interface InteriorHotspot {
+  id: string;
+  kind: InteriorHotspotKind;
+  label: string;
+  rect: Rect;
+  interactX: number;
+  interactY: number;
+}
+
+export interface StoreInteriorLayout {
+  storeSlug: string;
+  widthTiles: number;
+  heightTiles: number;
+  tileSize: number;
+  worldBounds: Rect;
+  spawn: Point;
+  showroomRect: Rect;
+  officeRect: Rect;
+  partitionY: number;
+  doorwayXRange: [number, number];
+  exitRect: Rect;
+  hotspots: InteriorHotspot[];
+  colliders: NamedCollider[];
 }
 
 export interface HealthResponse {
   status: 'ok';
-  phase: 0;
+  phase: number;
   street: {
     id: string;
     name: string;

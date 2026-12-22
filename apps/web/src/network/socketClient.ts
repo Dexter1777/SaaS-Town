@@ -1,0 +1,413 @@
+import {
+  CHAT_BUBBLE_MAX_LENGTH,
+  CHAT_RATE_LIMIT_MS,
+  type ChatMessagePayload,
+  type ChatSendAck,
+  type ClientToServerEvents,
+  type PlayerMovedPayload,
+  type PlayerMovePayload,
+  type PlayerPositionCorrectedPayload,
+  type PlayerSnapshot,
+  type PlayerSnapshotEventPayload,
+  type PlayerTeleportAck,
+  type PlayerUpdateProfilePayload,
+  type RoomId,
+  type RoomTransitionAck,
+  type ServerToClientEvents,
+  STREET_ROOM_ID,
+  truncateBubbleText,
+} from '@saas-town/shared';
+import { io, type Socket } from 'socket.io-client';
+import { useChatStore } from '../store/useChatStore.js';
+import { useSessionStore } from '../store/useSessionStore.js';
+import { fetchBlocks } from './apiClient.js';
+
+export interface SceneRealtimeHandlers {
+  roomId: RoomId;
+  onSnapshot?: (players: PlayerSnapshot[], self: PlayerSnapshot) => void;
+  onPlayerJoined?: (player: PlayerSnapshot) => void;
+  onPlayerMoved?: (payload: PlayerMovedPayload) => void;
+  onPlayerLeft?: (actorKey: string) => void;
+  onPlayerProfileUpdated?: (player: PlayerSnapshot) => void;
+  onPositionCorrected?: (payload: PlayerPositionCorrectedPayload) => void;
+  onChatMessage?: (message: ChatMessagePayload) => void;
+  onTriggerNearbyAction?: () => void;
+  onRequestExitStore?: () => void;
+}
+
+class SaaSTownSocketClient {
+  private socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
+  private handlers: SceneRealtimeHandlers | null = null;
+  private readonly roomPlayers = new Map<RoomId, Map<string, PlayerSnapshot>>();
+  private pendingInitialLotIndex: number | null = null;
+  private lastLocalChatMs = 0;
+  private rateLimitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  public connect(initialLotIndex?: number | null): void {
+    if (typeof initialLotIndex === 'number') {
+      this.pendingInitialLotIndex = initialLotIndex;
+    }
+
+    if (this.socket) {
+      if (!this.socket.connected) {
+        this.socket.connect();
+      }
+      return;
+    }
+
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io('/', {
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 1500,
+      reconnectionDelayMax: 5000,
+    });
+
+    this.socket = socket;
+
+    socket.on('connect', () => {
+      useSessionStore.getState().setSocketConnected(true);
+      this.emitJoin();
+      void this.syncBlocksFromServer();
+    });
+
+    socket.on('disconnect', () => {
+      useSessionStore.getState().setSocketConnected(false);
+    });
+
+    socket.on('connect_error', () => {
+      useSessionStore.getState().setSocketConnected(false);
+    });
+
+    socket.on('player:snapshot', (payload: PlayerSnapshotEventPayload) => {
+      this.handleSnapshot(payload);
+    });
+
+    socket.on('player:joined', (player: PlayerSnapshot) => {
+      const selfKey = useSessionStore.getState().actorKey;
+      if (player.actorKey === selfKey) {
+        return;
+      }
+      const bucket = this.getOrCreateRoomMap(player.roomId);
+      bucket.set(player.actorKey, player);
+      if (this.handlers?.roomId === player.roomId) {
+        this.handlers.onPlayerJoined?.(player);
+      }
+    });
+
+    socket.on('player:moved', (payload: PlayerMovedPayload) => {
+      const selfKey = useSessionStore.getState().actorKey;
+      if (payload.actorKey === selfKey) {
+        return;
+      }
+      const bucket = this.getOrCreateRoomMap(payload.roomId);
+      const existing = bucket.get(payload.actorKey);
+      if (existing) {
+        bucket.set(payload.actorKey, {
+          ...existing,
+          x: payload.x,
+          y: payload.y,
+          direction: payload.direction,
+          isMoving: payload.isMoving,
+        });
+      }
+      if (this.handlers?.roomId === payload.roomId) {
+        this.handlers.onPlayerMoved?.(payload);
+      }
+    });
+
+    socket.on('player:left', (payload) => {
+      const bucket = this.roomPlayers.get(payload.roomId);
+      bucket?.delete(payload.actorKey);
+      if (this.handlers?.roomId === payload.roomId) {
+        this.handlers.onPlayerLeft?.(payload.actorKey);
+      }
+    });
+
+    socket.on('player:profile_updated', (player: PlayerSnapshot) => {
+      const bucket = this.getOrCreateRoomMap(player.roomId);
+      if (player.actorKey !== useSessionStore.getState().actorKey) {
+        bucket.set(player.actorKey, player);
+      }
+      if (this.handlers?.roomId === player.roomId) {
+        this.handlers.onPlayerProfileUpdated?.(player);
+      }
+    });
+
+    socket.on('player:position_corrected', (payload: PlayerPositionCorrectedPayload) => {
+      if (this.handlers?.roomId === payload.roomId) {
+        this.handlers.onPositionCorrected?.(payload);
+      }
+    });
+
+    socket.on('room:online_count', (payload) => {
+      useSessionStore.getState().setTotalOnline(payload.totalCount);
+    });
+
+    socket.on('chat:message', (message: ChatMessagePayload) => {
+      const session = useSessionStore.getState();
+      const isSelf = message.senderKey === session.actorKey;
+      if (
+        !isSelf &&
+        (session.blockedKeys.includes(message.senderKey) ||
+          session.blockedRelatedKeys.includes(message.senderKey) ||
+          session.mutedKeys.includes(message.senderKey))
+      ) {
+        return;
+      }
+
+      useChatStore.getState().pushMessage(message);
+      if (this.handlers?.roomId === message.roomId) {
+        this.handlers.onChatMessage?.(message);
+      }
+    });
+
+    socket.on('chat:error', (payload) => {
+      const notice =
+        payload.code === 'rate_limited'
+          ? 'Aguarde 1 segundo antes de enviar outra mensagem.'
+          : payload.message || 'Não foi possível enviar a mensagem.';
+      this.showRateLimitNotice(notice);
+    });
+
+    socket.on('safety:block_updated', (payload) => {
+      useSessionStore.getState().setBlockedRelatedKeys(payload.blockedActorKeys);
+    });
+  }
+
+  public disconnect(): void {
+    if (this.socket) {
+      this.socket.disconnect();
+      this.socket = null;
+    }
+    this.roomPlayers.clear();
+    useSessionStore.getState().setSocketConnected(false);
+  }
+
+  public setSceneHandlers(handlers: SceneRealtimeHandlers): PlayerSnapshot[] {
+    this.handlers = handlers;
+    useSessionStore.getState().setActiveRoomId(handlers.roomId);
+    const bucket = this.roomPlayers.get(handlers.roomId);
+    return bucket ? Array.from(bucket.values()) : [];
+  }
+
+  public clearSceneHandlers(roomId: RoomId): void {
+    if (this.handlers?.roomId === roomId) {
+      this.handlers = null;
+    }
+  }
+
+  public emitMove(payload: PlayerMovePayload): void {
+    if (!this.socket?.connected) {
+      return;
+    }
+    this.socket.emit('player:move', payload);
+  }
+
+  public updateProfile(payload: PlayerUpdateProfilePayload): void {
+    if (!this.socket?.connected) {
+      return;
+    }
+    this.socket.emit('player:update_profile', payload);
+  }
+
+  public async enterStore(storeSlug: string): Promise<RoomTransitionAck> {
+    if (!this.socket?.connected) {
+      return { ok: false, error: 'offline' };
+    }
+    return new Promise((resolve) => {
+      this.socket?.emit('player:enter_store', { storeSlug }, (ack) => {
+        if (ack.ok) {
+          this.replaceRoomBucket(ack.self.roomId, ack.players, ack.self.actorKey);
+          useSessionStore.getState().setActiveRoomId(ack.self.roomId);
+          useSessionStore.getState().setTotalOnline(ack.onlineCount);
+        }
+        resolve(ack);
+      });
+    });
+  }
+
+  public async exitStore(): Promise<RoomTransitionAck> {
+    if (!this.socket?.connected) {
+      return { ok: false, error: 'offline' };
+    }
+    return new Promise((resolve) => {
+      this.socket?.emit('player:exit_store', (ack) => {
+        if (ack.ok) {
+          this.replaceRoomBucket(ack.self.roomId, ack.players, ack.self.actorKey);
+          useSessionStore.getState().setActiveRoomId(ack.self.roomId);
+          useSessionStore.getState().setTotalOnline(ack.onlineCount);
+        }
+        resolve(ack);
+      });
+    });
+  }
+
+  public async teleportLot(lotIndex: number): Promise<PlayerTeleportAck> {
+    if (!this.socket?.connected) {
+      this.pendingInitialLotIndex = lotIndex;
+      return { ok: false, error: 'offline' };
+    }
+    return new Promise((resolve) => {
+      this.socket?.emit('player:teleport_lot', { lotIndex }, (ack) => {
+        if (ack.ok && ack.players) {
+          this.replaceRoomBucket(ack.self.roomId, ack.players, ack.self.actorKey);
+        }
+        resolve(ack);
+      });
+    });
+  }
+
+  public async sendChat(rawText: string): Promise<ChatSendAck> {
+    const text = rawText.trim();
+    if (!text) {
+      return { ok: false, code: 'invalid_message', error: 'Mensagem vazia.' };
+    }
+
+    if (this.socket?.connected) {
+      return new Promise((resolve) => {
+        this.socket?.emit('chat:send', { text }, (ack) => {
+          if (!ack.ok) {
+            const msg =
+              ack.code === 'rate_limited'
+                ? 'Aguarde 1 segundo antes de enviar outra mensagem.'
+                : ack.error;
+            this.showRateLimitNotice(msg);
+          }
+          resolve(ack);
+        });
+      });
+    }
+
+    // Fallback local gracioso quando rodando sem servidor conectado
+    const now = Date.now();
+    const elapsed = now - this.lastLocalChatMs;
+    if (elapsed < CHAT_RATE_LIMIT_MS) {
+      const retryAfterMs = CHAT_RATE_LIMIT_MS - elapsed;
+      this.showRateLimitNotice('Aguarde 1 segundo antes de enviar outra mensagem.');
+      return {
+        ok: false,
+        code: 'rate_limited',
+        error: 'Aguarde 1 segundo antes de enviar outra mensagem.',
+        retryAfterMs,
+      };
+    }
+
+    this.lastLocalChatMs = now;
+    const session = useSessionStore.getState();
+    const localMessage: ChatMessagePayload = {
+      id: `local-${now.toString(36)}`,
+      senderKey: session.actorKey,
+      senderName: session.displayName,
+      senderSkin: session.skin,
+      roomId: session.activeRoomId,
+      text,
+      bubbleText: truncateBubbleText(text, CHAT_BUBBLE_MAX_LENGTH),
+      timestamp: new Date(now).toISOString(),
+    };
+    useChatStore.getState().pushMessage(localMessage);
+    this.handlers?.onChatMessage?.(localMessage);
+    return { ok: true, message: localMessage };
+  }
+
+  public triggerNearbyAction(): void {
+    this.handlers?.onTriggerNearbyAction?.();
+  }
+
+  public requestExitStore(): void {
+    this.handlers?.onRequestExitStore?.();
+  }
+
+  public getRemotePlayers(roomId: RoomId): PlayerSnapshot[] {
+    const bucket = this.roomPlayers.get(roomId);
+    return bucket ? Array.from(bucket.values()) : [];
+  }
+
+  private emitJoin(): void {
+    if (!this.socket?.connected) {
+      return;
+    }
+    const session = useSessionStore.getState();
+    const targetRoom: RoomId = this.handlers?.roomId ?? session.activeRoomId ?? STREET_ROOM_ID;
+
+    this.socket.emit(
+      'player:join',
+      {
+        actorKey: session.actorKey,
+        displayName: session.displayName,
+        skin: session.skin,
+        intentTag: session.intentTag,
+        roomId: targetRoom,
+      },
+      (ack) => {
+        if (!ack.ok) {
+          return;
+        }
+        this.handleSnapshot({
+          self: ack.self,
+          players: ack.players,
+          roomId: ack.self.roomId,
+          onlineCount: ack.onlineCount,
+        });
+
+        if (this.pendingInitialLotIndex !== null && ack.self.roomId === STREET_ROOM_ID) {
+          const lotIdx = this.pendingInitialLotIndex;
+          this.pendingInitialLotIndex = null;
+          void this.teleportLot(lotIdx);
+        }
+      },
+    );
+  }
+
+  private async syncBlocksFromServer(): Promise<void> {
+    try {
+      const actorKey = useSessionStore.getState().actorKey;
+      const blocked = await fetchBlocks(actorKey);
+      useSessionStore.getState().setBlockedKeys(blocked);
+    } catch {
+      // Keep current local state if server is unreachable
+    }
+  }
+
+  private handleSnapshot(payload: PlayerSnapshotEventPayload): void {
+    this.replaceRoomBucket(payload.roomId, payload.players, payload.self.actorKey);
+    useSessionStore.getState().setActiveRoomId(payload.roomId);
+    useSessionStore.getState().setTotalOnline(payload.onlineCount);
+
+    if (this.handlers?.roomId === payload.roomId) {
+      const remotes = this.getRemotePlayers(payload.roomId);
+      this.handlers.onSnapshot?.(remotes, payload.self);
+    }
+  }
+
+  private replaceRoomBucket(roomId: RoomId, players: PlayerSnapshot[], selfKey: string): void {
+    const bucket = new Map<string, PlayerSnapshot>();
+    for (const player of players) {
+      if (player.actorKey !== selfKey) {
+        bucket.set(player.actorKey, player);
+      }
+    }
+    this.roomPlayers.set(roomId, bucket);
+  }
+
+  private getOrCreateRoomMap(roomId: RoomId): Map<string, PlayerSnapshot> {
+    let bucket = this.roomPlayers.get(roomId);
+    if (!bucket) {
+      bucket = new Map<string, PlayerSnapshot>();
+      this.roomPlayers.set(roomId, bucket);
+    }
+    return bucket;
+  }
+
+  private showRateLimitNotice(message: string): void {
+    useChatStore.getState().setRateLimitNotice(message);
+    if (this.rateLimitTimer) {
+      clearTimeout(this.rateLimitTimer);
+    }
+    this.rateLimitTimer = setTimeout(() => {
+      useChatStore.getState().setRateLimitNotice(null);
+    }, 3000);
+  }
+}
+
+export const socketClient = new SaaSTownSocketClient();

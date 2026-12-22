@@ -1,0 +1,185 @@
+import type {
+  AvatarSkinId,
+  ChatMessagePayload,
+  Direction,
+  PlayerSnapshot,
+  RoomId,
+} from './types.js';
+
+export function storeRoomId(slug: string): RoomId {
+  return `store:${slug}`;
+}
+
+export interface PlayerJoinPayload {
+  actorKey?: string;
+  displayName: string;
+  skin: AvatarSkinId;
+  intentTag: string;
+  roomId?: RoomId;
+}
+
+export type PlayerJoinAck =
+  | {
+      ok: true;
+      self: PlayerSnapshot;
+      players: PlayerSnapshot[];
+      onlineCount: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export interface PlayerMovePayload {
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+  seq?: number;
+}
+
+export interface PlayerUpdateProfilePayload {
+  displayName?: string;
+  skin?: AvatarSkinId;
+  intentTag?: string;
+}
+
+export type SocketActionAck =
+  | {
+      ok: true;
+      self?: PlayerSnapshot;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export interface PlayerEnterStorePayload {
+  storeSlug: string;
+}
+
+export type RoomTransitionAck =
+  | {
+      ok: true;
+      self: PlayerSnapshot;
+      players: PlayerSnapshot[];
+      onlineCount: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export interface PlayerTeleportLotPayload {
+  lotIndex: number;
+}
+
+export type PlayerTeleportAck =
+  | {
+      ok: true;
+      self: PlayerSnapshot;
+      players?: PlayerSnapshot[];
+      onlineCount?: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export interface ChatSendPayload {
+  text: string;
+}
+
+export type ChatErrorCode = 'rate_limited' | 'invalid_message' | 'not_joined' | 'blocked';
+
+export type ChatSendAck =
+  | {
+      ok: true;
+      message: ChatMessagePayload;
+    }
+  | {
+      ok: false;
+      code: ChatErrorCode;
+      error: string;
+      retryAfterMs?: number;
+    };
+
+export interface PlayerSnapshotEventPayload {
+  self: PlayerSnapshot;
+  players: PlayerSnapshot[];
+  roomId: RoomId;
+  onlineCount: number;
+}
+
+export interface PlayerMovedPayload {
+  actorKey: string;
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+  roomId: RoomId;
+}
+
+export interface PlayerLeftPayload {
+  actorKey: string;
+  roomId: RoomId;
+}
+
+export type PositionCorrectionReason =
+  'collision' | 'speed' | 'bounds' | 'room_mismatch' | 'teleport';
+
+export interface PlayerPositionCorrectedPayload {
+  x: number;
+  y: number;
+  direction: Direction;
+  roomId: RoomId;
+  reason: PositionCorrectionReason;
+}
+
+export interface RoomOnlineCountPayload {
+  roomId: RoomId;
+  roomCount: number;
+  totalCount: number;
+}
+
+export interface ChatErrorPayload {
+  code: ChatErrorCode;
+  message: string;
+  retryAfterMs?: number;
+}
+
+export interface SafetyBlockUpdatedPayload {
+  blockedActorKeys: string[];
+}
+
+export interface ClientToServerEvents {
+  'player:join': (payload: PlayerJoinPayload, ack?: (response: PlayerJoinAck) => void) => void;
+  'player:move': (payload: PlayerMovePayload) => void;
+  'player:update_profile': (
+    payload: PlayerUpdateProfilePayload,
+    ack?: (response: SocketActionAck) => void,
+  ) => void;
+  'player:enter_store': (
+    payload: PlayerEnterStorePayload,
+    ack?: (response: RoomTransitionAck) => void,
+  ) => void;
+  'player:exit_store': (ack?: (response: RoomTransitionAck) => void) => void;
+  'player:teleport_lot': (
+    payload: PlayerTeleportLotPayload,
+    ack?: (response: PlayerTeleportAck) => void,
+  ) => void;
+  'chat:send': (payload: ChatSendPayload, ack?: (response: ChatSendAck) => void) => void;
+}
+
+export interface ServerToClientEvents {
+  'player:snapshot': (payload: PlayerSnapshotEventPayload) => void;
+  'player:joined': (player: PlayerSnapshot) => void;
+  'player:moved': (payload: PlayerMovedPayload) => void;
+  'player:left': (payload: PlayerLeftPayload) => void;
+  'player:profile_updated': (player: PlayerSnapshot) => void;
+  'player:position_corrected': (payload: PlayerPositionCorrectedPayload) => void;
+  'room:online_count': (payload: RoomOnlineCountPayload) => void;
+  'chat:message': (message: ChatMessagePayload) => void;
+  'chat:error': (payload: ChatErrorPayload) => void;
+  'safety:block_updated': (payload: SafetyBlockUpdatedPayload) => void;
+}
