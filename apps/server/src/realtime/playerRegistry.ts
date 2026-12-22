@@ -5,11 +5,19 @@ import {
   type Point,
   type RoomId,
   SpatialGrid,
+  type UserRole,
 } from '@saas-town/shared';
+
+export interface SocketAuthUser {
+  id: string;
+  displayName: string;
+  role: UserRole;
+}
 
 export interface PlayerRecord extends PlayerSnapshot {
   socketId: string;
   lastMoveAtMs: number;
+  authUser?: SocketAuthUser | null;
 }
 
 export class PlayerRegistry {

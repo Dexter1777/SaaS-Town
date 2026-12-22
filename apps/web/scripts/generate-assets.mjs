@@ -617,6 +617,82 @@ function makeTileStorefrontGlass() {
   return c;
 }
 
+function makeTilePlazaCobble(alt = false) {
+  const c = new PixelCanvas(16, 16);
+  const mortar = '#a3998b';
+  const tones = alt
+    ? ['#d6ccbc', '#cfc3b2', '#ded5c6', '#c8bba9']
+    : ['#d9cfc0', '#d1c6b5', '#e0d7c8', '#cabda9'];
+
+  c.fillRect(0, 0, 16, 16, mortar);
+
+  // Staggered warm stone pavers (european urban plaza style)
+  const rows = [
+    { y: 0, h: 5, offset: 0 },
+    { y: 5, h: 5, offset: 4 },
+    { y: 10, h: 6, offset: 2 },
+  ];
+  for (let ri = 0; ri < rows.length; ri += 1) {
+    const { y, h, offset } = rows[ri];
+    for (let x = -offset; x < 16; x += 8) {
+      const hVal = hash2d(Math.floor((x + offset) / 8), ri, alt ? 913 : 907);
+      const tone = tones[Math.floor(hVal * tones.length) % tones.length];
+      for (let dy = 0; dy < h - 1; dy += 1) {
+        const py = y + dy;
+        if (py >= 16) continue;
+        for (let dx = 0; dx < 7; dx += 1) {
+          const px = x + dx;
+          if (px < 0 || px >= 16) continue;
+          if (dy === 0) c.set(px, py, '#e8e0d3');
+          else if (dy === h - 2 && hVal < 0.4) c.set(px, py, '#c2b5a2');
+          else c.set(px, py, tone);
+        }
+      }
+    }
+  }
+  return c;
+}
+
+function makeTilePlazaBorder() {
+  const c = new PixelCanvas(16, 16);
+  c.fillRect(0, 0, 16, 16, '#dfd9ce');
+  // Subtle light stone grain
+  for (let y = 0; y < 16; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      const n = hash2d(x, y, 929);
+      if (n < 0.14) c.set(x, y, '#cdc5b8');
+      else if (n > 0.88) c.set(x, y, '#ece6dc');
+    }
+  }
+  // Crisp outer coping border
+  c.hline(0, 0, 16, '#f5f1ea');
+  c.hline(0, 1, 16, '#e8e2d8');
+  c.hline(0, 14, 16, '#b8ae9f');
+  c.hline(0, 15, 16, '#8f867a');
+  // Subtle stone slab joint
+  c.vline(7, 1, 14, '#c4bbb0');
+  c.vline(8, 1, 14, '#f0ebe3');
+  return c;
+}
+
+function makeTileVoiceZoneFloor() {
+  // Plaza cobblestone with subtle teal accent outline to mark voice table zones
+  const c = makeTilePlazaCobble(false);
+  // Subtle teal translucent tint wash
+  c.fillRect(0, 0, 16, 16, '#46a593', 28);
+  // Corner/edge accent stitches (dashed soft teal inlay)
+  for (const x of [1, 2, 5, 6, 9, 10, 13, 14]) {
+    c.set(x, 0, '#46a593', 190);
+    c.set(x, 15, '#46a593', 190);
+  }
+  for (const y of [1, 2, 5, 6, 9, 10, 13, 14]) {
+    c.set(0, y, '#46a593', 190);
+    c.set(15, y, '#46a593', 190);
+  }
+  c.hline(1, 1, 14, '#67c2b0', 75);
+  return c;
+}
+
 function buildExtrudedTileset() {
   const tiles = [
     makeTileGrass(false, false), // 0: grass_base
@@ -635,16 +711,20 @@ function buildExtrudedTileset() {
     makeTileStorefrontGlass(), // 13: storefront_glass
     makeTileGrass(false, true), // 14: free_lot_grass
     makeTileAsphalt('parking'), // 15: parking_mark
+    makeTilePlazaCobble(false), // 16: plaza_cobble
+    makeTilePlazaCobble(true), // 17: plaza_cobble_alt
+    makeTilePlazaBorder(), // 18: plaza_border
+    makeTileVoiceZoneFloor(), // 19: voice_zone_floor
   ];
 
   const cols = 4;
-  const rows = 4;
+  const rows = 5;
   const tileSize = 16;
   const margin = 1;
   const spacing = 2;
   const cell = tileSize + spacing; // 18
   const width = cols * cell; // 72
-  const height = rows * cell; // 72
+  const height = rows * cell; // 90
 
   const sheet = new PixelCanvas(width, height);
 
@@ -1975,7 +2055,363 @@ function buildOfficeDesk() {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Avatar Spritesheets (64x128: 4 cols x 4 rows of 16x32 frames, 6 skins)
+// 5. Phase 3 Central Plaza Props (64x48 fountain, benches, voice table, boards)
+// ---------------------------------------------------------------------------
+
+function buildFountain() {
+  // 64x48 stone central plaza fountain with sparkling blue water & multi-tier spout
+  const c = new PixelCanvas(64, 48);
+
+  // Soft ground shadow beneath stone basin
+  c.fillEllipse(32, 42, 29, 5, P.shadow, 110);
+
+  // Outer carved stone basin
+  const basin = new PixelCanvas(64, 48);
+  basin.fillEllipse(32, 33, 27, 11, '#8c929e');
+  basin.fillEllipse(32, 30, 27, 11, '#c6cbd4');
+  basin.fillEllipse(32, 29, 25, 9, '#dfe4ec');
+  basin.addOutline(P.outline, 200);
+  c.blit(basin, 0, 0);
+
+  // Subtle carved rim bevel & stone joints
+  c.hline(12, 39, 40, '#787e8a', 130);
+  c.vline(32, 38, 4, '#787e8a', 120);
+  c.vline(19, 36, 4, '#787e8a', 110);
+  c.vline(45, 36, 4, '#787e8a', 110);
+
+  // Sparkling blue pool water inside basin
+  c.fillEllipse(32, 29, 21, 7, '#2d7fb8');
+  c.fillEllipse(32, 29, 19, 6, '#3b9cd6');
+  c.fillEllipse(32, 28, 16, 4.5, '#59b8ed');
+  // Subtle concentric ripple rings
+  c.hline(18, 30, 7, '#8ad7fa');
+  c.hline(39, 30, 7, '#8ad7fa');
+  c.hline(23, 33, 18, '#a6e3fc', 170);
+  c.set(17, 28, '#e0f5ff');
+  c.set(46, 28, '#e0f5ff');
+  c.set(22, 31, '#ffffff', 210);
+  c.set(41, 31, '#ffffff', 210);
+
+  // Central stone pedestal pillar
+  c.fillRect(28, 15, 8, 16, P.outline);
+  c.fillRect(29, 16, 6, 14, '#c6cbd4');
+  c.vline(29, 16, 14, '#e3e8ef');
+  c.vline(34, 16, 14, '#8c929e');
+
+  // Upper tiered stone bowl
+  const bowl = new PixelCanvas(64, 48);
+  bowl.fillEllipse(32, 18, 11, 4, '#9298a6');
+  bowl.fillEllipse(32, 16, 11, 4, '#d9dfe8');
+  bowl.addOutline(P.outline, 200);
+  c.blit(bowl, 0, 0);
+  // Water inside upper bowl
+  c.fillEllipse(32, 16, 8, 2.5, '#59b8ed');
+  c.hline(27, 16, 10, '#a6e3fc');
+
+  // Top spout nozzle & sparkling vertical water jet + arcs
+  c.fillRect(30, 11, 4, 5, P.outline);
+  c.vline(31, 12, 3, '#e3e8ef');
+  c.vline(32, 12, 3, '#a4aab8');
+
+  // Center jet plume
+  c.vline(31, 4, 8, '#c7eeff');
+  c.vline(32, 3, 9, '#ffffff');
+  c.set(30, 5, '#e0f5ff');
+  c.set(33, 5, '#e0f5ff');
+  c.set(31, 2, '#9ee0fc');
+
+  // Graceful symmetrical falling water arcs into upper bowl & main pool
+  const droplets = [
+    [28, 6, '#e0f5ff'],
+    [35, 6, '#e0f5ff'],
+    [26, 8, '#9ee0fc'],
+    [37, 8, '#9ee0fc'],
+    [24, 11, '#c7eeff'],
+    [39, 11, '#c7eeff'],
+    [23, 14, '#e0f5ff'],
+    [40, 14, '#e0f5ff'],
+    // Lower arcs cascading from bowl to basin
+    [21, 19, '#c7eeff'],
+    [42, 19, '#c7eeff'],
+    [19, 22, '#e0f5ff'],
+    [44, 22, '#e0f5ff'],
+    [18, 25, '#ffffff'],
+    [45, 25, '#ffffff'],
+    [19, 27, '#a6e3fc'],
+    [44, 27, '#a6e3fc'],
+  ];
+  for (const [dx, dy, col] of droplets) {
+    c.set(dx, dy, col);
+    c.set(dx, dy + 1, col, 180);
+  }
+
+  return c;
+}
+
+function buildParkBench() {
+  // 48x32 warm wooden park bench with dark iron armrests & legs
+  const c = new PixelCanvas(48, 32);
+
+  // Soft ground shadow
+  c.fillRect(4, 26, 40, 4, P.shadow, 100);
+
+  // Dark iron side legs (back & front)
+  for (const lx of [6, 38]) {
+    c.fillRect(lx, 12, 4, 16, P.outline);
+    c.vline(lx + 1, 13, 14, P.ironLight);
+    c.vline(lx + 2, 13, 14, P.ironMid);
+  }
+
+  // Wooden slatted backrest
+  c.fillRect(8, 8, 32, 9, P.outline);
+  c.fillRect(9, 9, 30, 3, P.woodLight);
+  c.hline(9, 9, 30, P.woodHighlight);
+  c.hline(9, 12, 30, P.woodDark);
+  c.fillRect(9, 13, 30, 3, P.woodMid);
+  c.hline(9, 13, 30, P.woodLight);
+
+  // Wooden seat bench slats
+  c.fillRect(6, 18, 36, 7, P.outline);
+  c.fillRect(7, 19, 34, 2, P.woodHighlight);
+  c.fillRect(7, 21, 34, 2, P.woodLight);
+  c.hline(7, 23, 34, P.woodDark);
+  c.hline(7, 24, 34, P.woodMid);
+
+  // Front iron support legs + armrests curving over bench ends
+  for (const ax of [5, 39]) {
+    c.fillRect(ax, 15, 4, 12, P.outline);
+    c.vline(ax + 1, 16, 10, P.ironLight);
+    c.hline(ax, 15, 4, P.ironLight);
+    // Curved armrest cap
+    c.set(ax + 1, 14, P.outline);
+    c.set(ax + 2, 14, P.outline);
+  }
+
+  return c;
+}
+
+function buildVoiceTable() {
+  // 48x32 cozy round plaza voice table with 2 chairs, coffee mugs & teal mic emblem
+  const c = new PixelCanvas(48, 32);
+
+  // Subtle teal aura ring on ground under voice table
+  c.fillEllipse(24, 26, 21, 5, P.tealLight, 70);
+  c.fillEllipse(24, 27, 16, 3.5, P.shadow, 105);
+
+  // Left wooden chair
+  c.fillRect(5, 13, 9, 14, P.outline);
+  c.fillRect(6, 14, 7, 4, P.woodLight);
+  c.hline(6, 14, 7, P.woodHighlight);
+  c.fillRect(6, 19, 7, 3, P.woodMid);
+  c.clearPixel(7, 23);
+  c.clearPixel(8, 23);
+  c.clearPixel(9, 23);
+  c.clearPixel(10, 23);
+  c.clearPixel(11, 23);
+  c.clearPixel(7, 24);
+  c.clearPixel(8, 24);
+  c.clearPixel(9, 24);
+  c.clearPixel(10, 24);
+  c.clearPixel(11, 24);
+  c.clearPixel(7, 25);
+  c.clearPixel(8, 25);
+  c.clearPixel(9, 25);
+  c.clearPixel(10, 25);
+  c.clearPixel(11, 25);
+  c.clearPixel(7, 26);
+  c.clearPixel(8, 26);
+  c.clearPixel(9, 26);
+  c.clearPixel(10, 26);
+  c.clearPixel(11, 26);
+
+  // Right wooden chair
+  c.fillRect(34, 13, 9, 14, P.outline);
+  c.fillRect(35, 14, 7, 4, P.woodLight);
+  c.hline(35, 14, 7, P.woodHighlight);
+  c.fillRect(35, 19, 7, 3, P.woodMid);
+  c.clearPixel(36, 23);
+  c.clearPixel(37, 23);
+  c.clearPixel(38, 23);
+  c.clearPixel(39, 23);
+  c.clearPixel(40, 23);
+  c.clearPixel(36, 24);
+  c.clearPixel(37, 24);
+  c.clearPixel(38, 24);
+  c.clearPixel(39, 24);
+  c.clearPixel(40, 24);
+  c.clearPixel(36, 25);
+  c.clearPixel(37, 25);
+  c.clearPixel(38, 25);
+  c.clearPixel(39, 25);
+  c.clearPixel(40, 25);
+  c.clearPixel(36, 26);
+  c.clearPixel(37, 26);
+  c.clearPixel(38, 26);
+  c.clearPixel(39, 26);
+  c.clearPixel(40, 26);
+
+  // Iron pedestal table leg
+  c.fillRect(22, 19, 4, 9, P.outline);
+  c.vline(23, 20, 7, P.ironLight);
+  c.hline(19, 27, 10, P.outline);
+  c.hline(20, 26, 8, P.ironMid);
+
+  // Round warm wooden tabletop
+  const top = new PixelCanvas(48, 32);
+  top.fillEllipse(24, 16, 11, 6, P.woodDark);
+  top.fillEllipse(24, 14, 11, 6, P.woodLight);
+  top.fillEllipse(23, 13, 8, 4, P.woodHighlight);
+  top.addOutline(P.outline, 200);
+  c.blit(top, 0, 0);
+
+  // Tiny coffee mugs on left & right of tabletop
+  c.fillRect(16, 12, 3, 3, '#f8fafc');
+  c.set(17, 12, '#6f4e37');
+  c.fillRect(29, 13, 3, 3, '#f8fafc');
+  c.set(30, 13, '#6f4e37');
+
+  // Discrete teal microphone badge floating above table center
+  c.fillRect(19, 0, 10, 11, P.outline);
+  c.fillRect(20, 1, 8, 9, P.tealMain);
+  c.hline(20, 1, 8, P.tealHighlight);
+  // Crisp white pixel mic capsule (y=2..5) + cradle bar (y=7) + stand (y=8)
+  c.fillRect(23, 2, 2, 4, '#ffffff');
+  c.set(21, 5, '#e0f2fe');
+  c.set(26, 5, '#e0f2fe');
+  c.set(22, 6, '#e0f2fe');
+  c.set(25, 6, '#e0f2fe');
+  c.hline(22, 7, 4, '#ffffff');
+  c.fillRect(23, 8, 2, 1, '#ffffff');
+
+  return c;
+}
+
+function buildRequestBoard() {
+  // 48x48 wooden community bulletin board with pitched roof & colorful post-its
+  const c = new PixelCanvas(48, 48);
+
+  // Soft ground shadow
+  c.fillEllipse(24, 45, 19, 3, P.shadow, 105);
+
+  // Sturdy wooden legs
+  for (const lx of [8, 36]) {
+    c.fillRect(lx, 32, 4, 13, P.outline);
+    c.vline(lx + 1, 33, 11, P.woodLight);
+    c.vline(lx + 2, 33, 11, P.woodDark);
+  }
+
+  // Corkboard wooden frame body
+  c.fillRect(4, 11, 40, 24, P.outline);
+  c.fillRect(5, 12, 38, 22, P.woodMid);
+  c.hline(5, 12, 38, P.woodHighlight);
+  // Cork interior
+  c.fillRect(8, 15, 32, 16, '#d6b081');
+  c.strokeRect(8, 15, 32, 16, '#9c754b');
+  for (let y = 16; y < 30; y += 1) {
+    for (let x = 9; x < 39; x += 1) {
+      const n = hash2d(x, y, 941);
+      if (n < 0.14) c.set(x, y, '#c49d6e');
+      else if (n > 0.88) c.set(x, y, '#e3c398');
+    }
+  }
+
+  // Colorful pinned community request post-its ("Estou procurando...")
+  const notes = [
+    [10, 17, 7, 6, '#fef08a', '#eab308', '#ef4444'],
+    [19, 16, 8, 6, '#bae6fd', '#38bdf8', '#2563eb'],
+    [29, 18, 8, 6, '#bbf7d0', '#22c55e', '#16a34a'],
+    [12, 24, 9, 5, '#fecaca', '#f87171', '#dc2626'],
+    [24, 24, 10, 5, '#fde68a', '#f59e0b', '#9333ea'],
+  ];
+  for (const [nx, ny, nw, nh, bg, edge, pin] of notes) {
+    c.fillRect(nx + 1, ny + 1, nw, nh, P.shadow, 55);
+    c.fillRect(nx, ny, nw, nh, bg);
+    c.hline(nx, ny + nh - 1, nw, edge);
+    c.set(nx + Math.floor(nw / 2), ny + 1, pin);
+    c.hline(nx + 1, ny + 3, nw - 2, '#64748b');
+  }
+
+  // Charming pitched teal-shingle canopy roof on top
+  c.fillRect(2, 4, 44, 9, P.outline);
+  c.fillRect(3, 5, 42, 7, P.tealMain);
+  c.hline(3, 5, 42, P.tealHighlight);
+  c.fillRect(3, 7, 42, 2, P.tealLight);
+  c.hline(3, 10, 42, P.tealDark);
+  // Roof peak ridge
+  c.fillRect(6, 2, 36, 3, P.outline);
+  c.hline(7, 3, 34, P.tealHighlight);
+  c.hline(7, 4, 34, P.tealLight);
+
+  return c;
+}
+
+function buildEventsBoard() {
+  // 48x48 wooden events board with pitched roof, calendar poster, star & clock
+  const c = new PixelCanvas(48, 48);
+
+  // Soft ground shadow
+  c.fillEllipse(24, 45, 19, 3, P.shadow, 105);
+
+  // Wooden support legs
+  for (const lx of [8, 36]) {
+    c.fillRect(lx, 32, 4, 13, P.outline);
+    c.vline(lx + 1, 33, 11, P.woodLight);
+    c.vline(lx + 2, 33, 11, P.woodDark);
+  }
+
+  // Wooden frame body
+  c.fillRect(4, 11, 40, 24, P.outline);
+  c.fillRect(5, 12, 38, 22, P.woodMid);
+  c.hline(5, 12, 38, P.woodHighlight);
+  // Deep slate noticeboard backing
+  c.fillRect(8, 15, 32, 16, '#2b3347');
+  c.strokeRect(8, 15, 32, 16, '#1e2433');
+
+  // Crisp calendar poster on left
+  c.fillRect(10, 17, 16, 12, '#f8fafc');
+  c.fillRect(10, 17, 16, 4, '#ef4444');
+  // Calendar rings
+  c.set(13, 16, '#e2e8f0');
+  c.set(22, 16, '#e2e8f0');
+  // Calendar day grid dots
+  for (const gy of [23, 26]) {
+    for (const gx of [12, 15, 18, 21]) {
+      c.fillRect(gx, gy, 2, 2, '#94a3b8');
+    }
+  }
+  // Highlighted event day (amber star)
+  c.fillRect(18, 23, 2, 2, '#f59e0b');
+
+  // Mini analog clock emblem on top right
+  c.fillEllipse(33, 20, 4, 4, '#e2e8f0');
+  c.fillEllipse(33, 20, 3, 3, '#ffffff');
+  c.set(33, 20, '#1e293b');
+  c.set(33, 18, '#ef4444');
+  c.set(35, 20, '#1e293b');
+
+  // Gold event star badge bottom right
+  c.set(33, 26, '#facc15');
+  c.fillRect(32, 27, 3, 2, '#facc15');
+  c.set(33, 29, '#eab308');
+  c.set(31, 27, '#fef08a');
+  c.set(35, 27, '#fef08a');
+
+  // Pitched warm terracotta canopy roof (visually distinct from request_board!)
+  c.fillRect(2, 4, 44, 9, P.outline);
+  c.fillRect(3, 5, 42, 7, P.brickBase);
+  c.hline(3, 5, 42, P.brickWarm);
+  c.fillRect(3, 7, 42, 2, P.brickLight);
+  c.hline(3, 10, 42, P.brickDark);
+  // Roof peak ridge
+  c.fillRect(6, 2, 36, 3, P.outline);
+  c.hline(7, 3, 34, P.brickWarm);
+  c.hline(7, 4, 34, P.brickLight);
+
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Avatar Spritesheets (64x128: 4 cols x 4 rows of 16x32 frames, 6 skins)
 // Row 0 = down, Row 1 = up, Row 2 = left, Row 3 = right
 // Cols: 0 = idle, 1 = walkA, 2 = idle, 3 = walkB
 // ---------------------------------------------------------------------------
@@ -2250,6 +2686,13 @@ function main() {
       resolve(SPRITES_DIR, 'avatar_plum.png'),
       buildAvatarSpritesheet(AVATAR_SKIN_PALETTES.plum),
     ),
+
+    // Phase 3 Central Plaza props
+    saveCanvas(resolve(PROPS_DIR, 'fountain.png'), buildFountain()),
+    saveCanvas(resolve(PROPS_DIR, 'park_bench.png'), buildParkBench()),
+    saveCanvas(resolve(PROPS_DIR, 'voice_table.png'), buildVoiceTable()),
+    saveCanvas(resolve(PROPS_DIR, 'request_board.png'), buildRequestBoard()),
+    saveCanvas(resolve(PROPS_DIR, 'events_board.png'), buildEventsBoard()),
   ];
 
   for (const out of outputs) {

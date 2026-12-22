@@ -8,7 +8,12 @@ import { CreateStoreModal } from './components/CreateStoreModal.js';
 import { FounderDashboardModal } from './components/FounderDashboardModal.js';
 import { GuestEntryModal } from './components/GuestEntryModal.js';
 import { PlayerActionMenu } from './components/PlayerActionMenu.js';
+import { PlazaEventsModal } from './components/PlazaEventsModal.js';
+import { PlazaRequestsModal } from './components/PlazaRequestsModal.js';
 import { StoreKioskModal } from './components/StoreKioskModal.js';
+import { VoiceCallBar } from './components/VoiceCallBar.js';
+import { VoiceInviteToast } from './components/VoiceInviteToast.js';
+import { VoiceZoneModal } from './components/VoiceZoneModal.js';
 import { AVATAR_SKIN_SHEETS } from './game/assets/assetManifest.js';
 import { createSaaSTownGame } from './game/config.js';
 import {
@@ -143,6 +148,22 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
               Lojas
             </button>
 
+            <button
+              type="button"
+              onClick={() => openModal('plaza_requests')}
+              className="hidden rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white sm:inline-flex"
+            >
+              Mural
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openModal('plaza_events')}
+              className="hidden rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white sm:inline-flex"
+            >
+              Eventos
+            </button>
+
             {isInsideStore ? (
               <button
                 type="button"
@@ -243,13 +264,18 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
             </div>
           ) : null}
 
+          <VoiceCallBar />
           <ChatBar />
         </div>
       </div>
 
+      <VoiceInviteToast />
       <GuestEntryModal />
       <PlayerActionMenu />
       <StoreKioskModal />
+      <VoiceZoneModal />
+      <PlazaRequestsModal />
+      <PlazaEventsModal />
       <AuthModal />
       <AccountPrivacyModal />
       <CreateStoreModal />

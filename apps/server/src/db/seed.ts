@@ -2,10 +2,15 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_STORE_SEEDS } from '@saas-town/shared';
 import { createDatabase } from './client.js';
+import { createSqlitePlazaRepository, type PlazaRepository } from './plazaRepository.js';
 import { createSqliteStoreRepository, type StoreRepository } from './storeRepository.js';
 
-export async function runSeed(repo: StoreRepository): Promise<number> {
-  return repo.upsertDemoSeeds(DEMO_STORE_SEEDS);
+export async function runSeed(repo: StoreRepository, plazaRepo?: PlazaRepository): Promise<number> {
+  const count = await repo.upsertDemoSeeds(DEMO_STORE_SEEDS);
+  if (plazaRepo) {
+    await plazaRepo.upsertSeedEvents();
+  }
+  return count;
 }
 
 const isMainModule =
@@ -15,7 +20,8 @@ if (isMainModule) {
   const client = createDatabase();
   try {
     const repo = createSqliteStoreRepository(client.db);
-    const seededCount = await runSeed(repo);
+    const plazaRepo = createSqlitePlazaRepository(client.db);
+    const seededCount = await runSeed(repo, plazaRepo);
     const counts = await repo.countStores();
     console.log(
       `Seed concluido: ${seededCount} lojas demo sincronizadas (total=${counts.total}, demo=${counts.demo}) em ${client.databasePath}`,

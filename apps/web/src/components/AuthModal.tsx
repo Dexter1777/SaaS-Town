@@ -99,11 +99,7 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
 
   const syncAfterAuth = async (user: NonNullable<typeof authUser>) => {
     setAuthUser(user);
-    socketClient.updateProfile({
-      displayName: user.displayName,
-      skin: user.skin,
-      intentTag: user.intentTag,
-    });
+    socketClient.reconnect();
     try {
       const stores = await fetchFounderStores();
       setFounderStoresCount(stores.length);

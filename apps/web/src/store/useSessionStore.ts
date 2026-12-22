@@ -15,7 +15,15 @@ import { buildDemoFallbackStores, type TownStateResponse } from '../network/apiC
 const STORAGE_KEY = 'saas_town_session_v1';
 
 export type ActiveModalKind =
-  null | 'auth' | 'account' | 'create_store' | 'founder_dashboard' | 'admin';
+  | null
+  | 'auth'
+  | 'account'
+  | 'create_store'
+  | 'founder_dashboard'
+  | 'admin'
+  | 'plaza_requests'
+  | 'plaza_events'
+  | 'voice_zone';
 
 export type AuthModalMode = 'login' | 'register' | 'forgot' | 'verify_email' | 'reset_password';
 
@@ -120,6 +128,8 @@ interface SessionState extends PersistedSession {
   authModalMode: AuthModalMode;
   authModalToken: string | null;
   preselectedLotIndex: number | null;
+  activeVoiceZoneId: string | null;
+  activeVoiceZoneLabel: string | null;
 
   updateProfile: (partial: {
     displayName?: string;
@@ -148,7 +158,13 @@ interface SessionState extends PersistedSession {
   markLotReserved: (lotIndex: number) => void;
   openModal: (
     modal: ActiveModalKind,
-    opts?: { authMode?: AuthModalMode; token?: string | null; lotIndex?: number | null },
+    opts?: {
+      authMode?: AuthModalMode;
+      token?: string | null;
+      lotIndex?: number | null;
+      voiceRoomId?: string | null;
+      voiceRoomLabel?: string | null;
+    },
   ) => void;
   closeModal: () => void;
 }
@@ -175,6 +191,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   authModalMode: 'login',
   authModalToken: null,
   preselectedLotIndex: null,
+  activeVoiceZoneId: null,
+  activeVoiceZoneLabel: null,
 
   updateProfile: (partial) => {
     const curr = get();
@@ -334,6 +352,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       authModalMode: opts?.authMode ?? (modal === 'auth' ? 'login' : state.authModalMode),
       authModalToken: opts?.token !== undefined ? opts.token : null,
       preselectedLotIndex: opts?.lotIndex !== undefined ? opts.lotIndex : null,
+      activeVoiceZoneId: opts?.voiceRoomId !== undefined ? opts.voiceRoomId : null,
+      activeVoiceZoneLabel: opts?.voiceRoomLabel !== undefined ? opts.voiceRoomLabel : null,
     })),
 
   closeModal: () =>
@@ -341,5 +361,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       activeModal: null,
       authModalToken: null,
       preselectedLotIndex: null,
+      activeVoiceZoneId: null,
+      activeVoiceZoneLabel: null,
     }),
 }));

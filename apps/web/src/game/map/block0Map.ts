@@ -98,5 +98,40 @@ export function buildBlock0TileData(): number[][] {
     setTile(grid, col, southCurbRow, TILE_INDICES.sidewalk_curb_north);
   }
 
+  // Praça Central (ao sul da calçada sul)
+  const plaza = BLOCK0_LAYOUT.plazaRect;
+  const plazaStartCol = Math.floor(plaza.x / TILE_SIZE);
+  const plazaEndCol = Math.ceil((plaza.x + plaza.width) / TILE_SIZE);
+  const plazaStartRow = Math.floor(plaza.y / TILE_SIZE);
+  const plazaEndRow = Math.ceil((plaza.y + plaza.height) / TILE_SIZE);
+
+  for (let row = plazaStartRow; row < plazaEndRow; row += 1) {
+    for (let col = plazaStartCol; col < plazaEndCol; col += 1) {
+      const isBorder =
+        row === plazaStartRow ||
+        row === plazaEndRow - 1 ||
+        col === plazaStartCol ||
+        col === plazaEndCol - 1;
+      if (isBorder) {
+        setTile(grid, col, row, TILE_INDICES.plaza_border);
+      } else {
+        const isAlt = (row + col) % 2 === 0;
+        setTile(grid, col, row, isAlt ? TILE_INDICES.plaza_cobble_alt : TILE_INDICES.plaza_cobble);
+      }
+    }
+  }
+
+  // Abertura de acesso central entre a calçada sul e a Praça Central
+  for (let col = 22; col <= 25; col += 1) {
+    setTile(grid, col, plazaStartRow, TILE_INDICES.plaza_cobble);
+  }
+
+  // Destaque sutil no piso sob as 2 mesas de voz
+  for (const hotspot of BLOCK0_LAYOUT.plazaHotspots) {
+    if (hotspot.kind === 'voice_table') {
+      fillRectTiles(grid, hotspot.rect, TILE_INDICES.voice_zone_floor);
+    }
+  }
+
   return grid;
 }

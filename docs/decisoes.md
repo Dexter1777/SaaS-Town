@@ -51,6 +51,17 @@ Este documento registra as decisões técnicas, fontes de verdade, validação d
 - **Privacidade & LGPD:** consentimentos são gravados com versão em `consents` (`v1.0-2026-12`). Leads privados exigem consentimento explícito (`lead_email_share`) e **jamais** aparecem em rotas públicas; `coupon_code` só é retornado em `POST /api/stores/:id/coupon/claim` autenticado (e ao dono no painel). Eventos de analytics são deduplicados em janela de `10 min`. O usuário conta com exportação JSON (`GET /api/auth/me/export`) e exclusão de conta (`DELETE /api/auth/me`), que revoga sessões, remove dados pessoais, desativa suas lojas e libera os lotes automaticamente.
 - **Admin bootstrap:** conta administrativa é criada/promovida no boot via `ADMIN_EMAIL` e `ADMIN_PASSWORD` no `.env` local (sem segredos versionados no repositório e sem logar a senha).
 
+## Decisões da Fase 3 (Social)
+
+- **Praça Central ao sul da Avenida Principal:** o mapa `BLOCK0_LAYOUT` foi expandido para `48×42` tiles (`768×672 px`) mantendo inalteradas as coordenadas e o spawn da Rua 1, adicionando a Praça Central (`plazaRect`, `y: 448..640`) com fonte, bancos, 2 mesas de voz (`voice:plaza:mesa-1`, `voice:plaza:mesa-2`), Mural *"Estou procurando..."* e Quadro de Eventos.
+- **Voz consentida e autoritativa (`VoiceTransport` / `WebRTCVoiceTransport`):**
+  - Abstração `VoiceTransport` pronta para troca futura por `LiveKitVoiceTransport`.
+  - **Regra 1 inegociável:** `navigator.mediaDevices.getUserMedia({ audio: true })` só é invocado após aceite/confirmação explícita do usuário (`accept()`/`joinZone()`), nunca em convite, recusa ou proximidade.
+  - Autenticação autoritativa via cookie `HttpOnly` `st_session` no handshake Socket.IO (`AUTH_REQUIRED` para anônimos); limite de `5` participantes por sala (`ROOM_FULL`); bloqueio bidirecional impedindo entrada/convite e encerrando chamadas compartilhadas ativas (`reason: 'blocked'`); auto-desconexão ao sair da loja, teleportar ou afastar `> 96 px` da mesa (`reason: 'moved_away'`); sinalização WebRTC restrita a pares na mesma sala sem bloqueio.
+  - STUN/TURN configurável via `.env` (`docker-compose.coturn.yml` opcional para TURN próprio); `VOICE_FORCE_TURN=true` só ativa `forceRelay: true` quando `TURN_URLS` está configurado. Denúncias `voice_call` registram apenas metadados (sala, participantes, horário e motivo — sem gravação de áudio).
+- **Presença *"De plantão"*:** `office:presence_changed` e `office:presence_snapshot` indicam em tempo real quando o dono autenticado está online na própria loja (`ownerOnline`) e se está na área do escritório (`inOfficeArea: y <= partitionY`), exibindo indicador verde na fachada e no interior.
+- **Mural *"Estou procurando..."* e Quadro de Eventos:** pedidos e respostas (`plaza_requests`/`plaza_request_replies`) exigem login para escrita, validam vínculo opcional somente a loja **aprovada** do próprio autor e suportam denúncia/ocultação admin (`plaza_request`/`plaza_reply`). Eventos (`plaza_events`) têm escrita/exclusão restrita a `admin` e seed idempotente com *Happy Hour de Founders — Praça Central* semanal fixo + *Demo Day Rua 1*.
+
 ## Validação do Phaser 4 (`4.3.0`)
 
 Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/phaser/skills/` e validando com `typecheck`, `test` e `build` em `@saas-town/web`):
@@ -67,9 +78,9 @@ Descobertas confirmadas na implementação da Fase 0 (consultando `node_modules/
 
 Para destravar a Fase 0 sem custo e sem risco de licença ou redistribuição em repositório público, adotou-se arte **autoral 16×16** programática/modular (`apps/web/scripts/generate-assets.mjs`, PNGs em `apps/web/public/assets/`) atrás de `apps/web/src/game/assets/assetManifest.ts`, permitindo troca futura por pack comercial licenciado ou arte manual polida em Aseprite/LibreSprite sem alterar a lógica do jogo.
 
-Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **25 IDs lógicos** de `AssetLogicalId` e as **6 skins de avatar chibi** iniciam como `provisório`:
+Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada como pendência"*), todos os **31 IDs lógicos** de `AssetLogicalId` e as **6 skins de avatar chibi** iniciam como `provisório`:
 
-| ID lógico / Skin | Dimensão base | Status | Origem (Fases 0–1) | Pendência para versão final |
+| ID lógico / Skin | Dimensão base | Status | Origem (Fases 0–3) | Pendência para versão final |
 |---|---|---|---|---|
 | `brick_wall` | 112×112 (`image`) | `provisório` | Prop autoral `props/brick_wall.png` | Refinamento manual de textura/variações de tijolo ou pack comercial licenciado |
 | `awning` | 96×16 (`image`) | `provisório` | Prop autoral `props/awning.png` (tintável) | Variantes de cor e sombra mais rica para fachadas comerciais |
@@ -102,5 +113,11 @@ Conforme a **Regra 8** (*"Arte provisória é permitida só se estiver listada c
 | `avatar_amber` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `amber` (`sprites/avatar_amber.png`) | Versão final polida / customização modular |
 | `avatar_sky` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `sky` (`sprites/avatar_sky.png`) | Versão final polida / customização modular |
 | `avatar_plum` | 16×32/frame (`spritesheet` 64×128) | `provisório` | Skin `plum` (`sprites/avatar_plum.png`) | Versão final polida / customização modular |
+| `plaza_cobble` | 16×16 (`tile`, idx 16–19) | `provisório` | `tileset-urban-16.png` (`4×5`, `72×90`, `margin: 1, spacing: 2`) | Variação/desgaste manual de paralelepípedo, borda e zona de voz |
+| `fountain` | 64×48 (`image`) | `provisório` | Prop autoral `props/fountain.png` | Quadros opcionais de água cintilante animada |
+| `park_bench` | 48×32 (`image`) | `provisório` | Prop autoral `props/park_bench.png` | Refinamento de sombreamento madeira/ferro |
+| `voice_table` | 48×32 (`image`) | `provisório` | Prop autoral `props/voice_table.png` | Refinamento visual do ícone de microfone e variantes |
+| `request_board` | 48×48 (`image`) | `provisório` | Prop autoral `props/request_board.png` | Detalhe manual de telhado e cartazes do mural |
+| `events_board` | 48×48 (`image`) | `provisório` | Prop autoral `props/events_board.png` | Detalhe manual de calendário, relógio e moldura |
 
 > **Nota de versionamento:** os arquivos de referência `docs/design-v2.pdf`, `docs/conceitos/saas_town_exterior_street.jpg` e `docs/conceitos/flowcrm_saas_store_interior.jpg` estão versionados em `docs/` no commit inicial da Fase 0.

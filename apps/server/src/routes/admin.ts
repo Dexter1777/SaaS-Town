@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthRepository } from '../db/authRepository.js';
 import type { InteractionRepository } from '../db/interactionRepository.js';
+import type { PlazaRepository } from '../db/plazaRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -29,6 +30,7 @@ export interface AdminRoutesOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   interactionRepo: InteractionRepository;
+  plazaRepo?: PlazaRepository;
   onStoreCreated?: (store: PublicStoreDetail) => void;
   onStoreUpdated?: (store: PublicStoreDetail) => void;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
@@ -40,6 +42,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     storeRepo,
     safetyRepo,
     interactionRepo,
+    plazaRepo,
     onStoreCreated,
     onStoreUpdated,
     onStoreRemoved,
@@ -152,6 +155,10 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
             });
           }
         }
+      } else if (report.targetType === 'plaza_request') {
+        await plazaRepo?.hideRequest(report.targetId);
+      } else if (report.targetType === 'plaza_reply') {
+        await plazaRepo?.hideReply(report.targetId);
       } else {
         await interactionRepo.answerOrModerateItem(report.targetId, { isHidden: true });
       }

@@ -161,6 +161,37 @@ export const reports = sqliteTable('reports', {
 
 export type ReportRow = typeof reports.$inferSelect;
 
+export const plazaRequests = sqliteTable('plaza_requests', {
+  id: text('id').primaryKey(),
+  authorId: text('author_id').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category'),
+  isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const plazaRequestReplies = sqliteTable('plaza_request_replies', {
+  id: text('id').primaryKey(),
+  requestId: text('request_id').notNull(),
+  authorId: text('author_id').notNull(),
+  storeId: text('store_id'),
+  message: text('message').notNull(),
+  isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const plazaEvents = sqliteTable('plaza_events', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category'),
+  startsAt: text('starts_at').notNull(),
+  recurrence: text('recurrence'),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const CREATE_SAAS_STORES_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS saas_stores (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -305,6 +336,39 @@ export const CREATE_REPORTS_TABLE_SQL = `
     context_snapshot TEXT NOT NULL,
     reason TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`;
+
+export const CREATE_PHASE3_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS plaza_requests (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS plaza_request_replies (
+    id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    store_id TEXT,
+    message TEXT NOT NULL,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS plaza_events (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT,
+    starts_at TEXT NOT NULL,
+    recurrence TEXT,
+    created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `;

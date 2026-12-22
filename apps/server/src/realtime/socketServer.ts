@@ -13,6 +13,7 @@ import {
   getRoomCollisionContext,
   getStoreInteriorLayout,
   INTENT_TAG_MAX_LENGTH,
+  type OfficePresencePayload,
   PLAYER_HITBOX,
   PLAYER_MAX_SPEED_PX_PER_SEC,
   type PlayerEnterStorePayload,
@@ -44,10 +45,14 @@ import {
 } from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
+import type { AuthRepository } from '../db/authRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
+import { SESSION_COOKIE_NAME } from '../middleware/auth.js';
+import { hashToken } from '../services/authService.js';
 import { ChatService } from './chatService.js';
-import { type PlayerRecord, PlayerRegistry } from './playerRegistry.js';
+import { type PlayerRecord, PlayerRegistry, type SocketAuthUser } from './playerRegistry.js';
+import { createVoiceManager, type VoiceManager } from './voiceManager.js';
 
 const MOVE_BROADCAST_RADIUS_PX = 640;
 const POSITION_CORRECTION_THRESHOLD_PX = 24;
@@ -164,8 +169,13 @@ export interface RealtimeHandlersOptions {
 
 export interface RealtimeHandlers {
   registry: PlayerRegistry;
+  voiceManager: VoiceManager;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
-  handleJoin: (socketId: string, payload: PlayerJoinPayload) => Promise<PlayerJoinAck>;
+  handleJoin: (
+    socketId: string,
+    payload: PlayerJoinPayload,
+    authUser?: SocketAuthUser | null,
+  ) => Promise<PlayerJoinAck>;
   handleMove: (socketId: string, payload: PlayerMovePayload) => void;
   handleUpdateProfile: (socketId: string, payload: PlayerUpdateProfilePayload) => SocketActionAck;
   handleEnterStore: (
@@ -186,6 +196,71 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   const now = options.now ?? (() => Date.now());
   const registry = new PlayerRegistry();
   const chatService = new ChatService();
+  const voiceManager = createVoiceManager({
+    registry,
+    storeRepo,
+    safetyRepo,
+    transport,
+    now,
+  });
+
+  const officePresences = new Map<string, OfficePresencePayload>();
+
+  const updateOfficePresence = async (record: PlayerRecord): Promise<void> => {
+    if (!record.authUser || !record.roomId.startsWith('store:')) {
+      return;
+    }
+    const slug = record.roomId.slice('store:'.length);
+    const store = await storeRepo.findStoreByIdOrSlug(slug);
+    if (!store || store.ownerId !== record.authUser.id) {
+      return;
+    }
+    const interior = getStoreInteriorLayout(slug);
+    const inOfficeArea = record.y <= (interior?.partitionY ?? 112);
+    const next: OfficePresencePayload = {
+      storeSlug: slug,
+      ownerOnline: true,
+      inOfficeArea,
+      ownerDisplayName: record.displayName,
+    };
+    const prev = officePresences.get(slug);
+    if (
+      !prev ||
+      prev.ownerOnline !== next.ownerOnline ||
+      prev.inOfficeArea !== next.inOfficeArea ||
+      prev.ownerDisplayName !== next.ownerDisplayName
+    ) {
+      officePresences.set(slug, next);
+      transport.emitAll('office:presence_changed', next);
+    }
+  };
+
+  const clearOfficePresenceIfOwnerLeft = async (
+    record: PlayerRecord,
+    previousRoomId: RoomId,
+  ): Promise<void> => {
+    if (!record.authUser || !previousRoomId.startsWith('store:')) {
+      return;
+    }
+    const slug = previousRoomId.slice('store:'.length);
+    const store = await storeRepo.findStoreByIdOrSlug(slug);
+    if (!store || store.ownerId !== record.authUser.id) {
+      return;
+    }
+    const stillPresent = registry
+      .listByRoom(previousRoomId)
+      .some((other) => other.authUser?.id === record.authUser?.id);
+    if (!stillPresent) {
+      const next: OfficePresencePayload = {
+        storeSlug: slug,
+        ownerOnline: false,
+        inOfficeArea: false,
+        ownerDisplayName: null,
+      };
+      officePresences.delete(slug);
+      transport.emitAll('office:presence_changed', next);
+    }
+  };
 
   const emitOnlineCount = (roomId: RoomId): void => {
     const payload: RoomOnlineCountPayload = {
@@ -210,6 +285,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   };
 
   const notifyBlockUpdated = async (actorA: string, actorB: string): Promise<void> => {
+    voiceManager.handleBlock(actorA, actorB);
     const targets = new Set<string>([actorA, actorB]);
     for (const actorKey of targets) {
       const socketIds = registry.getSocketsByActorKey(actorKey);
@@ -227,6 +303,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   const handleJoin = async (
     socketId: string,
     payload: PlayerJoinPayload,
+    authUser: SocketAuthUser | null = null,
   ): Promise<PlayerJoinAck> => {
     try {
       const requestedRoom: RoomId = payload.roomId?.startsWith('store:')
@@ -259,13 +336,13 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         transport.emitToRoom(previous.roomId, 'player:left', leftPayload, socketId);
       }
 
-      const actorKey = sanitizeActorKey(payload.actorKey, socketId);
+      const actorKey = authUser?.id ?? sanitizeActorKey(payload.actorKey, socketId);
       const safeSpawn = clampPositionToBounds(roomCtx.spawn, roomCtx.bounds);
 
       const record = registry.upsert({
         socketId,
         actorKey,
-        displayName: sanitizeDisplayName(payload.displayName ?? ''),
+        displayName: sanitizeDisplayName(payload.displayName ?? authUser?.displayName ?? ''),
         skin: normalizeSkin(payload.skin),
         intentTag: sanitizeIntentTag(payload.intentTag),
         roomId: targetRoom,
@@ -274,6 +351,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         direction: 'down',
         isMoving: false,
         lastMoveAtMs: now(),
+        authUser,
       });
 
       await transport.joinRoom(socketId, targetRoom);
@@ -288,6 +366,10 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
 
       const blockedActorKeys = await safetyRepo.listBlockedRelatedKeys(actorKey);
       transport.emitToSocket(socketId, 'safety:block_updated', { blockedActorKeys });
+      transport.emitToSocket(socketId, 'office:presence_snapshot', {
+        presences: Array.from(officePresences.values()),
+      });
+      await updateOfficePresence(record);
 
       return {
         ok: true,
@@ -379,6 +461,8 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     }
 
     registry.move(socketId, resolved, direction, isMoving, timestampMs);
+    voiceManager.handlePlayerMoved(record);
+    void updateOfficePresence(record);
 
     const divergence = Math.hypot(requested.x - resolved.x, requested.y - resolved.y);
     if (divergence > POSITION_CORRECTION_THRESHOLD_PX || outOfBounds) {
@@ -470,6 +554,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     const previousRoomId = record.roomId;
 
     if (previousRoomId !== nextRoomId) {
+      voiceManager.handlePlayerLeftRoomOrDisconnected(record.actorKey, 'moved_away');
       await transport.leaveRoom(socketId, previousRoomId);
       transport.emitToRoom(
         previousRoomId,
@@ -477,10 +562,12 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         { actorKey: record.actorKey, roomId: previousRoomId },
         socketId,
       );
+      await clearOfficePresenceIfOwnerLeft(record, previousRoomId);
     }
 
     registry.setRoom(socketId, nextRoomId, interior.spawn, 'up', now());
     await transport.joinRoom(socketId, nextRoomId);
+    await updateOfficePresence(record);
 
     const snapshot = buildSnapshotFor(record);
     transport.emitToSocket(socketId, 'player:snapshot', snapshot);
@@ -516,6 +603,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     const storeSlug = previousRoomId.slice('store:'.length);
     const exitPos = getSafeStoreExitPoint(storeSlug);
 
+    voiceManager.handlePlayerLeftRoomOrDisconnected(record.actorKey, 'moved_away');
     await transport.leaveRoom(socketId, previousRoomId);
     transport.emitToRoom(
       previousRoomId,
@@ -526,6 +614,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
 
     registry.setRoom(socketId, STREET_ROOM_ID, exitPos, 'down', now());
     await transport.joinRoom(socketId, STREET_ROOM_ID);
+    await clearOfficePresenceIfOwnerLeft(record, previousRoomId);
 
     const snapshot = buildSnapshotFor(record);
     transport.emitToSocket(socketId, 'player:snapshot', snapshot);
@@ -556,6 +645,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     }
 
     const previousRoomId = record.roomId;
+    voiceManager.handlePlayerLeftRoomOrDisconnected(record.actorKey, 'moved_away');
     if (previousRoomId !== STREET_ROOM_ID) {
       await transport.leaveRoom(socketId, previousRoomId);
       transport.emitToRoom(
@@ -566,6 +656,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
       );
       registry.setRoom(socketId, STREET_ROOM_ID, targetPos, 'down', now());
       await transport.joinRoom(socketId, STREET_ROOM_ID);
+      await clearOfficePresenceIfOwnerLeft(record, previousRoomId);
 
       const snapshot = buildSnapshotFor(record);
       transport.emitToSocket(socketId, 'player:snapshot', snapshot);
@@ -657,6 +748,8 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     if (!removed) {
       return;
     }
+    voiceManager.handlePlayerLeftRoomOrDisconnected(removed.actorKey, 'disconnected');
+    void clearOfficePresenceIfOwnerLeft(removed, removed.roomId);
     transport.emitToRoom(
       removed.roomId,
       'player:left',
@@ -668,6 +761,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
 
   return {
     registry,
+    voiceManager,
     notifyBlockUpdated,
     handleJoin,
     handleMove,
@@ -680,15 +774,41 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   };
 }
 
+function parseSessionCookie(cookieHeader: string | undefined): string | null {
+  if (!cookieHeader) {
+    return null;
+  }
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const name = part.slice(0, eqIndex).trim();
+    if (name !== SESSION_COOKIE_NAME) {
+      continue;
+    }
+    const rawValue = part.slice(eqIndex + 1).trim();
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+  return null;
+}
+
 export interface SocketServerOptions {
   allowedOrigins: Set<string>;
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
+  authRepo?: AuthRepository;
 }
 
 export interface RealtimeController {
   io: Server<ClientToServerEvents, ServerToClientEvents>;
   registry: PlayerRegistry;
+  voiceManager: VoiceManager;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   emitStoreCreated: (store: PublicStoreDetail) => void;
   emitStoreUpdated: (store: PublicStoreDetail) => void;
@@ -700,7 +820,7 @@ export function attachSocketServer(
   app: FastifyInstance,
   options: SocketServerOptions,
 ): RealtimeController {
-  const { allowedOrigins, storeRepo, safetyRepo } = options;
+  const { allowedOrigins, storeRepo, safetyRepo, authRepo } = options;
   const normalizeOrigin = (origin: string): string => origin.replace(/\/+$/, '');
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
@@ -712,6 +832,7 @@ export function attachSocketServer(
         }
         callback(new Error('Origin not allowed by CORS'), false);
       },
+      credentials: true,
       methods: ['GET', 'POST'],
     },
   });
@@ -744,9 +865,34 @@ export function attachSocketServer(
     transport,
   });
 
+  const resolveSocketAuthUser = async (
+    cookieHeader: string | undefined,
+  ): Promise<SocketAuthUser | null> => {
+    if (!authRepo) {
+      return null;
+    }
+    const rawToken = parseSessionCookie(cookieHeader);
+    if (!rawToken) {
+      return null;
+    }
+    const session = await authRepo.findValidSessionByTokenHash(hashToken(rawToken));
+    if (!session || session.user.status === 'suspended') {
+      return null;
+    }
+    return {
+      id: session.user.id,
+      displayName: session.user.displayName,
+      role: session.user.role,
+    };
+  };
+
   io.on('connection', (socket) => {
+    const authUserPromise = resolveSocketAuthUser(socket.handshake.headers.cookie);
+
     socket.on('player:join', (payload, ack) => {
-      void handlers.handleJoin(socket.id, payload).then((res) => ack?.(res));
+      void authUserPromise
+        .then((authUser) => handlers.handleJoin(socket.id, payload, authUser))
+        .then((res) => ack?.(res));
     });
     socket.on('player:move', (payload) => {
       handlers.handleMove(socket.id, payload);
@@ -766,6 +912,30 @@ export function attachSocketServer(
     socket.on('chat:send', (payload, ack) => {
       void handlers.handleChatSend(socket.id, payload).then((res) => ack?.(res));
     });
+    socket.on('voice:invite', (payload) => {
+      void handlers.voiceManager.handleInvite(socket.id, payload);
+    });
+    socket.on('voice:accept', (payload) => {
+      void handlers.voiceManager.handleAccept(socket.id, payload);
+    });
+    socket.on('voice:decline', (payload) => {
+      handlers.voiceManager.handleDecline(socket.id, payload);
+    });
+    socket.on('voice:leave', (payload) => {
+      handlers.voiceManager.handleLeave(socket.id, payload);
+    });
+    socket.on('voice:mute_state', (payload) => {
+      handlers.voiceManager.handleMuteState(socket.id, payload);
+    });
+    socket.on('voice:offer', (payload) => {
+      void handlers.voiceManager.handleSignal(socket.id, 'voice:offer', payload);
+    });
+    socket.on('voice:answer', (payload) => {
+      void handlers.voiceManager.handleSignal(socket.id, 'voice:answer', payload);
+    });
+    socket.on('voice:ice', (payload) => {
+      void handlers.voiceManager.handleSignal(socket.id, 'voice:ice', payload);
+    });
     socket.on('disconnect', () => {
       handlers.handleDisconnect(socket.id);
     });
@@ -782,6 +952,7 @@ export function attachSocketServer(
   return {
     io,
     registry: handlers.registry,
+    voiceManager: handlers.voiceManager,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
     emitStoreCreated: (store) => {
       io.emit('store:created', { store });

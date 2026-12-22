@@ -15,7 +15,15 @@ const blockBodySchema = z.object({
 
 const reportBodySchema = z.object({
   reporterKey: actorKeySchema,
-  targetType: z.enum(['chat_message', 'user', 'store']),
+  targetType: z.enum([
+    'chat_message',
+    'user',
+    'store',
+    'voice_call',
+    'question',
+    'plaza_request',
+    'plaza_reply',
+  ]),
   targetId: z.string().trim().min(1).max(200),
   contextSnapshot: z.string().max(2000).default(''),
   reason: z.string().trim().min(1).max(500),

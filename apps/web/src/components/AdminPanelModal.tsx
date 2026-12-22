@@ -1,11 +1,19 @@
-import type { AdminReportItem, AdminStoreReviewItem, AdminUserSummary } from '@saas-town/shared';
-import { useCallback, useEffect, useState } from 'react';
+import type {
+  AdminReportItem,
+  AdminStoreReviewItem,
+  AdminUserSummary,
+  PlazaEventItem,
+} from '@saas-town/shared';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   applyAdminStoreAction,
+  createPlazaEvent,
+  deletePlazaEvent,
   fetchAdminReports,
   fetchAdminStores,
   fetchAdminUsers,
+  fetchPlazaEvents,
   fetchTownState,
   updateAdminReport,
   updateAdminUser,
@@ -13,7 +21,7 @@ import {
 import { socketClient } from '../network/socketClient.js';
 import { useSessionStore } from '../store/useSessionStore.js';
 
-type AdminTab = 'stores' | 'reports' | 'users';
+type AdminTab = 'stores' | 'reports' | 'users' | 'events';
 
 export function AdminPanelModal() {
   const activeModal = useSessionStore((state) => state.activeModal);
@@ -25,6 +33,12 @@ export function AdminPanelModal() {
   const [stores, setStores] = useState<AdminStoreReviewItem[]>([]);
   const [reports, setReports] = useState<AdminReportItem[]>([]);
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
+  const [events, setEvents] = useState<PlazaEventItem[]>([]);
+  const [evTitle, setEvTitle] = useState('');
+  const [evDesc, setEvDesc] = useState('');
+  const [evCategory, setEvCategory] = useState('Demo Day');
+  const [evStartsAt, setEvStartsAt] = useState('');
+  const [evRecurrence, setEvRecurrence] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -32,14 +46,16 @@ export function AdminPanelModal() {
   const loadAll = useCallback(async () => {
     setErrorMsg(null);
     try {
-      const [s, r, u] = await Promise.all([
+      const [s, r, u, e] = await Promise.all([
         fetchAdminStores(),
         fetchAdminReports(),
         fetchAdminUsers(),
+        fetchPlazaEvents().catch(() => []),
       ]);
       setStores(s);
       setReports(r);
       setUsers(u);
+      setEvents(e);
     } catch (err: unknown) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao carregar dados de moderação.');
     }
@@ -106,6 +122,52 @@ export function AdminPanelModal() {
     }
   };
 
+  const handleCreateEvent = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!evTitle.trim() || !evDesc.trim() || !evStartsAt) {
+      setErrorMsg('Preencha título, descrição e data/hora do evento.');
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const iso = new Date(evStartsAt).toISOString();
+      await createPlazaEvent({
+        title: evTitle.trim(),
+        description: evDesc.trim(),
+        category: evCategory.trim() || null,
+        startsAt: iso,
+        recurrence: evRecurrence.trim() || null,
+      });
+      setEvTitle('');
+      setEvDesc('');
+      setEvStartsAt('');
+      setEvRecurrence('');
+      setFeedback('Evento criado na agenda da Praça Central.');
+      await loadAll();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao criar evento.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    setBusy(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await deletePlazaEvent(eventId);
+      setFeedback('Evento removido.');
+      await loadAll();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao excluir evento.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-4"
@@ -133,7 +195,7 @@ export function AdminPanelModal() {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs">
+        <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs">
           <button
             type="button"
             onClick={() => setTab('stores')}
@@ -160,6 +222,15 @@ export function AdminPanelModal() {
             }`}
           >
             Contas ({users.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('events')}
+            className={`rounded-lg py-1.5 font-semibold ${
+              tab === 'events' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
+            }`}
+          >
+            Eventos ({events.length})
           </button>
         </div>
 
@@ -334,6 +405,90 @@ export function AdminPanelModal() {
                 ) : null}
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {tab === 'events' ? (
+          <div className="mt-4 space-y-4 text-xs">
+            <form
+              onSubmit={handleCreateEvent}
+              className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3.5"
+            >
+              <p className="font-semibold text-white">Agendar novo evento na Praça Central</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={evTitle}
+                  onChange={(event) => setEvTitle(event.target.value)}
+                  placeholder="Título do evento"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <input
+                  type="text"
+                  value={evCategory}
+                  onChange={(event) => setEvCategory(event.target.value)}
+                  placeholder="Categoria (ex.: Demo Day)"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <input
+                  type="datetime-local"
+                  required
+                  value={evStartsAt}
+                  onChange={(event) => setEvStartsAt(event.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <input
+                  type="text"
+                  value={evRecurrence}
+                  onChange={(event) => setEvRecurrence(event.target.value)}
+                  placeholder="Recorrência (opcional, ex.: Semanal · Quintas 18h)"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+              </div>
+              <textarea
+                rows={2}
+                required
+                value={evDesc}
+                onChange={(event) => setEvDesc(event.target.value)}
+                placeholder="Descrição curta do encontro..."
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-lg bg-sky-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                >
+                  Criar evento
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2">
+              {events.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3"
+                >
+                  <div>
+                    <p className="font-semibold text-white">{ev.title}</p>
+                    <p className="text-slate-400">
+                      {ev.recurrence ? `${ev.recurrence} · ` : ''}
+                      {ev.category ?? 'Evento'} · {new Date(ev.startsAt).toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDeleteEvent(ev.id)}
+                    className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-rose-200 hover:border-rose-400"
+                  >
+                    Excluir
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         ) : null}
       </div>

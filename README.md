@@ -2,12 +2,12 @@
 
 Cidade 2D em pixel art urbano 3/4 (tiles `16×16`) onde visitantes caminham em tempo real, conversam, entram em lojas de produtos SaaS e, com consentimento explícito, falam por voz.
 
-## Status Atual — Fase 2 concluída (Founders)
+## Status Atual — Fase 3 concluída (Social)
 
 - Monorepo TypeScript (`strict: true`) com npm workspaces:
-  - `packages/shared`: constantes, tipos, layouts/colisões da Rua 1 (`Vendas & Marketing`, 6 lotes) e interiores dinâmicos (`30×20` tiles), `SpatialGrid`, contratos Socket.IO, tipos de autenticação/LGPD e tipos do painel founder/admin.
-  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com auth autocontida (`scrypt` + cookie `HttpOnly` + e-mail `nodemailer`/console), upload seguro de logo PNG/WEBP via `sharp`, fila de aprovação admin, `pending_changes`, perguntas/leads privados, cupons protegidos, métricas deduplicadas, exportação/exclusão LGPD e Open Graph escapado contra XSS em `GET /loja/:slug`.
-  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, interiores dinâmicos, cadastro/painel do founder, painel admin, `/lojas`, `/loja/:slug`, `/privacidade` e `/termos`).
+  - `packages/shared`: constantes, tipos, layouts/colisões da Rua 1 (`48×42` tiles com **Praça Central**) e interiores dinâmicos (`30×20` tiles), `SpatialGrid`, contratos Socket.IO/voz (`voiceTypes`, `plazaTypes`), tipos de autenticação/LGPD e tipos do painel founder/admin.
+  - `apps/server`: servidor HTTP Fastify 5 + Socket.IO 4.8.4 + SQLite (Drizzle ORM) com auth autocontida (`scrypt` + cookie `HttpOnly` + e-mail `nodemailer`/console), upload seguro de logo PNG/WEBP via `sharp`, fila admin, `pending_changes`, perguntas/leads privados, cupons protegidos, métricas deduplicadas, LGPD, Open Graph escapado contra XSS, **`VoiceManager` autoritativo**, presença ***"De plantão"***, Mural *"Estou procurando..."* e Quadro de Eventos.
+  - `apps/web`: Vite + React 19 + Tailwind CSS v4 + Phaser 4.3.0 (`pixelArt: true`, zoom inteiro, Y-sorting, multiplayer em tempo real, balões de chat, 6 skins de avatar chibi, Praça Central com 2 mesas de voz, Mural e Eventos, voz WebRTC consentida, interiores dinâmicos, painéis founder/admin, `/lojas`, `/loja/:slug`, `/privacidade` e `/termos`).
 
 As fontes de verdade ficam em `docs/design-v2.pdf`, `docs/conceitos/` e `docs/decisoes.md`.
 
@@ -48,6 +48,28 @@ npm run lint        # Verificação Biome (lint + formatação)
 npm test            # Testes Vitest em todos os workspaces
 npm run build       # Build completo (shared -> server -> web)
 ```
+
+## Servidor TURN Opcional (`coturn`)
+
+Em desenvolvimento local, a voz usa STUN por padrão (`STUN_URLS=stun:stun.l.google.com:19302`). Para testar relay TURN (ou redes NAT restritivas):
+
+```bash
+docker compose -f docker-compose.coturn.yml up -d
+```
+
+Configure `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` e (opcional) `VOICE_FORCE_TURN=true` no `.env` local. Sem `TURN_URLS`, `VOICE_FORCE_TURN` é ignorado automaticamente para não travar o dev local.
+
+## Guia de Teste Manual — Fase 3 (Social)
+
+1. Execute `npm run dev` e abra `http://localhost:5173`.
+2. **Praça Central:** caminhe pela faixa de pedestres para o sul até a nova Praça Central (fonte, bancos, `Mesa de Voz 1`, `Mesa de Voz 2`, Mural `Estou procurando...` e `Eventos`).
+3. **Mural *"Estou procurando..."*:** abra o mural (tecla `E` / clique / botão `Mural`), publique um pedido autenticado, filtre por categoria e responda em uma 2ª conta anexando uma loja aprovada própria (confirme link para `/loja/:slug`). Teste denunciar pedido/resposta e ocultar pelo Admin.
+4. **Quadro de Eventos:** abra `Eventos` e confirme o **Happy Hour de Founders — Praça Central** semanal fixo e o **Demo Day**. Como `admin`, abra **Admin → Eventos** e crie/exclua um evento.
+5. **Voz consentida em 2 abas (Regra 1):**
+   - Com 2 contas logadas próximas à `Mesa de Voz 1` (ou na `Mesa do Escritório` dentro de uma loja), convide a 2ª aba para voz.
+   - **Confirme que o navegador NÃO solicita microfone ao receber o convite nem ao clicar em Recusar**; o microfone só deve abrir após clicar explicitamente em **Aceitar** / **Entrar na conversa por voz**.
+   - Teste **Silenciar meu mic**, **Silenciar local**, **Denunciar chamada** (registra apenas metadados, sem gravação), **Bloquear** (encerra a chamada imediatamente nos dois sentidos) e **auto-desconexão** ao se afastar `> 96 px` da mesa ou sair da loja.
+6. **Presença *"De plantão"*:** com a conta dona de uma loja aprovada, entre na loja e caminhe até o escritório (`y <= 112`). Confirme o indicador verde **`● De plantão`** na fachada da loja em outra aba e o desaparecimento ao sair.
 
 ## Guia de Teste Manual — Fase 2 (Founders)
 

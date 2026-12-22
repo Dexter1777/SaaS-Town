@@ -3,6 +3,7 @@ import {
   FLOWCRM_INTERIOR_LAYOUT,
   getStoreInteriorLayout,
   type InteriorHotspot,
+  officeVoiceRoomId,
   PHASE1_INTERIOR_STORE_SLUG,
   type PlayerSnapshot,
   type Point,
@@ -23,6 +24,7 @@ import { socketClient } from '../../network/socketClient.js';
 import { useChatStore } from '../../store/useChatStore.js';
 import { type NearbyAction, useHudStore } from '../../store/useHudStore.js';
 import { useSessionStore } from '../../store/useSessionStore.js';
+import { useVoiceStore } from '../../store/useVoiceStore.js';
 import {
   getAssetEntry,
   INTERIOR_TILE_INDICES,
@@ -222,10 +224,16 @@ export class StoreInteriorScene extends Phaser.Scene {
     }
 
     const storeName = this.getStoreName();
+    const presence = useVoiceStore.getState().officePresences[this.storeSlug];
+    const presenceTag = presence?.ownerOnline
+      ? presence.inOfficeArea
+        ? ' · De plantão no Escritório'
+        : ' · Founder online'
+      : '';
     const nextAction = this.toNearbyAction(nearestHotspot);
     const nextLabel = nearestHotspot
-      ? `${storeName} · ${nearestHotspot.label}`
-      : `${storeName} · Showroom`;
+      ? `${storeName} · ${nearestHotspot.label}${presenceTag}`
+      : `${storeName} · Showroom${presenceTag}`;
     const nextActionKey = nextAction ? `${nextAction.kind}:${nextAction.label}` : null;
     const changed =
       nextLabel !== this.lastNearbyLabel || nextActionKey !== this.lastNearbyActionKey;
@@ -427,7 +435,14 @@ export class StoreInteriorScene extends Phaser.Scene {
           event: Phaser.Types.Input.EventData,
         ) => {
           event.stopPropagation();
-          useChatStore.getState().openKiosk(hotspotKind, this.storeSlug);
+          if (hotspotKind === 'office_table') {
+            useSessionStore.getState().openModal('voice_zone', {
+              voiceRoomId: officeVoiceRoomId(this.storeSlug),
+              voiceRoomLabel: `Escritório ${this.getStoreName()}`,
+            });
+          } else {
+            useChatStore.getState().openKiosk(hotspotKind, this.storeSlug);
+          }
         },
       );
     }
@@ -641,6 +656,13 @@ export class StoreInteriorScene extends Phaser.Scene {
   private activateHotspot(hotspot: InteriorHotspot): void {
     if (hotspot.kind === 'exit') {
       void this.exitToStreet();
+      return;
+    }
+    if (hotspot.kind === 'office_table') {
+      useSessionStore.getState().openModal('voice_zone', {
+        voiceRoomId: officeVoiceRoomId(this.storeSlug),
+        voiceRoomLabel: `Escritório ${this.getStoreName()}`,
+      });
       return;
     }
     useChatStore.getState().openKiosk(hotspot.kind, this.storeSlug);

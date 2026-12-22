@@ -17,6 +17,7 @@ import { socketClient } from '../../network/socketClient.js';
 import { useChatStore } from '../../store/useChatStore.js';
 import { type NearbyAction, useHudStore } from '../../store/useHudStore.js';
 import { useSessionStore } from '../../store/useSessionStore.js';
+import { useVoiceStore } from '../../store/useVoiceStore.js';
 import { getAssetEntry, TILESET_META } from '../assets/assetManifest.js';
 import { isTextInputFocused } from '../entities/avatarAnimations.js';
 import { PlayerAvatar } from '../entities/PlayerAvatar.js';
@@ -343,6 +344,21 @@ export class StreetProtoScene extends Phaser.Scene {
     }
     if (action.kind === 'claim_lot') {
       useSessionStore.getState().openModal('create_store', { lotIndex: action.lotIndex ?? null });
+      return;
+    }
+    if (action.kind === 'plaza_voice' && action.voiceRoomId) {
+      useSessionStore.getState().openModal('voice_zone', {
+        voiceRoomId: action.voiceRoomId,
+        voiceRoomLabel: action.label.replace(/^E\s*·\s*/i, ''),
+      });
+      return;
+    }
+    if (action.kind === 'plaza_requests') {
+      useSessionStore.getState().openModal('plaza_requests');
+      return;
+    }
+    if (action.kind === 'plaza_events') {
+      useSessionStore.getState().openModal('plaza_events');
     }
   }
 
@@ -561,6 +577,29 @@ export class StreetProtoScene extends Phaser.Scene {
       );
     }
 
+    // Indicador verde "De plantão" quando o dono está online dentro da loja
+    const ownerPresence = useVoiceStore.getState().officePresences[store.slug];
+    if (ownerPresence?.ownerOnline) {
+      const statusY = bounds.y + 52;
+      signBg.fillStyle(0x064e3b, 0.95);
+      signBg.fillRoundedRect(centerX - 28, statusY - 5, 56, 10, 3);
+      signBg.lineStyle(1, 0x34d399, 0.95);
+      signBg.strokeRoundedRect(centerX - 27.5, statusY - 4.5, 55, 9, 3);
+
+      this.trackLotObject(
+        this.add
+          .text(centerX, statusY, '● De plantão', {
+            fontFamily: 'monospace',
+            fontSize: '5.5px',
+            fontStyle: 'bold',
+            color: '#6ee7b7',
+            resolution: 4,
+          })
+          .setOrigin(0.5, 0.5)
+          .setDepth(DEPTH_OVERHEAD + 16),
+      );
+    }
+
     // Âncora de proximidade na porta da loja
     const suffix = store.isDemo
       ? hasInterior
@@ -713,6 +752,45 @@ export class StreetProtoScene extends Phaser.Scene {
     for (const prop of BLOCK0_LAYOUT.props) {
       this.renderSingleProp(prop);
     }
+
+    // Registra hotspots interativos da Praça Central
+    for (const hotspot of BLOCK0_LAYOUT.plazaHotspots) {
+      if (hotspot.kind === 'voice_table' && hotspot.voiceRoomId) {
+        this.propAnchors.push({
+          x: hotspot.interactX,
+          y: hotspot.interactY,
+          radius: 44,
+          label: `Praça Central · ${hotspot.label}`,
+          action: {
+            label: `E · ${hotspot.label}`,
+            kind: 'plaza_voice',
+            voiceRoomId: hotspot.voiceRoomId,
+          },
+        });
+      } else if (hotspot.kind === 'request_board') {
+        this.propAnchors.push({
+          x: hotspot.interactX,
+          y: hotspot.interactY,
+          radius: 44,
+          label: 'Mural “Estou procurando…”',
+          action: {
+            label: 'E · Mural de Pedidos',
+            kind: 'plaza_requests',
+          },
+        });
+      } else if (hotspot.kind === 'events_board') {
+        this.propAnchors.push({
+          x: hotspot.interactX,
+          y: hotspot.interactY,
+          radius: 44,
+          label: 'Quadro de Eventos · Praça Central',
+          action: {
+            label: 'E · Quadro de Eventos',
+            kind: 'plaza_events',
+          },
+        });
+      }
+    }
   }
 
   private renderSingleProp(prop: BlockPropPlacement): void {
@@ -724,11 +802,51 @@ export class StreetProtoScene extends Phaser.Scene {
           ? DEPTH_GROUND + 5
           : computeYSortDepth(prop.y);
 
-    this.add
+    const sprite = this.add
       .image(prop.x, prop.y, entry.key)
       .setOrigin(entry.originX, entry.originY)
       .setDepth(depth)
       .setVertexRoundMode('fullAuto');
+
+    // Clique direto nos props interativos da Praça Central
+    if (prop.assetId === 'voice_table') {
+      const matched = BLOCK0_LAYOUT.plazaHotspots.find(
+        (h) => h.kind === 'voice_table' && prop.id.endsWith(h.id),
+      );
+      if (matched?.voiceRoomId) {
+        sprite.setInteractive({ useHandCursor: true });
+        sprite.on(
+          Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
+          (
+            _pointer: Phaser.Input.Pointer,
+            _lx: number,
+            _ly: number,
+            event: Phaser.Types.Input.EventData,
+          ) => {
+            event.stopPropagation();
+            useSessionStore.getState().openModal('voice_zone', {
+              voiceRoomId: matched.voiceRoomId,
+              voiceRoomLabel: matched.label,
+            });
+          },
+        );
+      }
+    } else if (prop.assetId === 'request_board' || prop.assetId === 'events_board') {
+      const modalKind = prop.assetId === 'request_board' ? 'plaza_requests' : 'plaza_events';
+      sprite.setInteractive({ useHandCursor: true });
+      sprite.on(
+        Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
+        (
+          _pointer: Phaser.Input.Pointer,
+          _lx: number,
+          _ly: number,
+          event: Phaser.Types.Input.EventData,
+        ) => {
+          event.stopPropagation();
+          useSessionStore.getState().openModal(modalKind);
+        },
+      );
+    }
 
     if (prop.label) {
       this.renderPropLabel(prop, entry.height, depth + 1);
@@ -762,7 +880,13 @@ export class StreetProtoScene extends Phaser.Scene {
       .setOrigin(0.5, 0.5)
       .setDepth(depth + 1);
 
-    if (prop.assetId !== 'billboard_roof') {
+    const isPlazaInteractive =
+      prop.assetId === 'voice_table' ||
+      prop.assetId === 'request_board' ||
+      prop.assetId === 'events_board' ||
+      prop.assetId === 'fountain';
+
+    if (prop.assetId !== 'billboard_roof' && !isPlazaInteractive) {
       const displayLabel = prop.assetId === 'bus_stop' ? label : `Outdoor · ${label}`;
       this.propAnchors.push({
         x: prop.x,

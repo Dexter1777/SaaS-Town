@@ -1,4 +1,5 @@
 import type { AVATAR_SKIN_IDS, STREET_ROOM_ID } from './constants.js';
+import type { VoiceRoomId } from './voiceTypes.js';
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
 
@@ -27,7 +28,13 @@ export type AssetLogicalId =
   | 'reception_desk'
   | 'lounge_sofa'
   | 'office_table'
-  | 'office_desk';
+  | 'office_desk'
+  | 'plaza_cobble'
+  | 'fountain'
+  | 'park_bench'
+  | 'voice_table'
+  | 'request_board'
+  | 'events_board';
 
 export type AvatarSkinId = (typeof AVATAR_SKIN_IDS)[number];
 
@@ -75,7 +82,11 @@ export type PropColliderKind =
   | 'reception_desk'
   | 'lounge_sofa'
   | 'office_table'
-  | 'office_desk';
+  | 'office_desk'
+  | 'fountain'
+  | 'park_bench'
+  | 'voice_table'
+  | 'plaza_board';
 
 export interface NamedCollider {
   id: string;
@@ -94,6 +105,11 @@ export interface BlockPropPlacement {
     | 'bus_stop'
     | 'tree'
     | 'cafe_table'
+    | 'fountain'
+    | 'park_bench'
+    | 'voice_table'
+    | 'request_board'
+    | 'events_board'
   >;
   /** Foot-center anchor in world pixels for Y-sorting (origin 0.5, 1). */
   x: number;
@@ -101,6 +117,18 @@ export interface BlockPropPlacement {
   label?: string;
   /** Optional collision rectangle at prop base. */
   collider?: Rect;
+}
+
+export type PlazaHotspotKind = 'voice_table' | 'request_board' | 'events_board';
+
+export interface PlazaHotspot {
+  id: string;
+  kind: PlazaHotspotKind;
+  label: string;
+  rect: Rect;
+  interactX: number;
+  interactY: number;
+  voiceRoomId?: VoiceRoomId;
 }
 
 export interface BlockCollisionMap {
@@ -116,6 +144,8 @@ export interface BlockCollisionMap {
   roadBand: Rect;
   crosswalkRect: Rect;
   southSidewalkBand: Rect;
+  plazaRect: Rect;
+  plazaHotspots: PlazaHotspot[];
   lots: LotDefinition[];
   props: BlockPropPlacement[];
   colliders: NamedCollider[];
@@ -147,7 +177,8 @@ export interface ChatMessagePayload {
   timestamp: string;
 }
 
-export type ReportTargetType = 'chat_message' | 'user' | 'store';
+export type ReportTargetType =
+  'chat_message' | 'user' | 'store' | 'voice_call' | 'question' | 'plaza_request' | 'plaza_reply';
 
 /**
  * DTOs públicos de loja (Regra 3):

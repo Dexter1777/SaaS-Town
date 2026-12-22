@@ -8,7 +8,7 @@ export const STREET_2_ID = 'ia-dados';
 export const STREET_2_NAME = 'IA & Dados';
 
 export const BLOCK0_WIDTH_TILES = 48;
-export const BLOCK0_HEIGHT_TILES = 30;
+export const BLOCK0_HEIGHT_TILES = 42;
 export const BLOCK0_WIDTH_PX = BLOCK0_WIDTH_TILES * TILE_SIZE;
 export const BLOCK0_HEIGHT_PX = BLOCK0_HEIGHT_TILES * TILE_SIZE;
 
@@ -70,3 +70,15 @@ export const STORE_PROFILE_TAGS = [
 ] as const;
 
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const VOICE_MAX_PARTICIPANTS = 5;
+/** Distância máxima (px) de uma mesa de voz da praça antes da desconexão automática. */
+export const VOICE_TABLE_MAX_DISTANCE_PX = 96;
+
+export const PLAZA_REQUEST_TITLE_MAX = 80;
+export const PLAZA_REQUEST_DESC_MAX = 500;
+export const PLAZA_REPLY_MAX = 400;
+export const PLAZA_EVENT_TITLE_MAX = 80;
+export const PLAZA_EVENT_DESC_MAX = 500;
+
+export const PLAZA_VOICE_TABLES = ['mesa-1', 'mesa-2'] as const;

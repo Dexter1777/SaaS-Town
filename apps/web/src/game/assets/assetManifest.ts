@@ -8,7 +8,7 @@ export const TILESET_META = {
   margin: 1,
   spacing: 2,
   columns: 4,
-  rows: 4,
+  rows: 5,
 } as const;
 
 export const TILE_INDICES = {
@@ -28,6 +28,10 @@ export const TILE_INDICES = {
   storefront_glass: 13,
   free_lot_grass: 14,
   parking_mark: 15,
+  plaza_cobble: 16,
+  plaza_cobble_alt: 17,
+  plaza_border: 18,
+  voice_zone_floor: 19,
 } as const;
 
 export const INTERIOR_TILESET_META = {
@@ -458,6 +462,79 @@ export const ASSET_MANIFEST: Record<AssetLogicalId, AssetManifestEntry> = {
     depthRule: 'y-sort',
     provisional: true,
   },
+  plaza_cobble: {
+    id: 'plaza_cobble',
+    key: TILESET_META.key,
+    kind: 'tile',
+    url: TILESET_META.url,
+    width: TILESET_META.tileWidth,
+    height: TILESET_META.tileHeight,
+    originX: 0,
+    originY: 0,
+    depthRule: 'ground',
+    tileIndex: TILE_INDICES.plaza_cobble,
+    provisional: true,
+  },
+  fountain: {
+    id: 'fountain',
+    key: 'prop-fountain',
+    kind: 'image',
+    url: '/assets/props/fountain.png',
+    width: 64,
+    height: 48,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  park_bench: {
+    id: 'park_bench',
+    key: 'prop-park-bench',
+    kind: 'image',
+    url: '/assets/props/park_bench.png',
+    width: 48,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  voice_table: {
+    id: 'voice_table',
+    key: 'prop-voice-table',
+    kind: 'image',
+    url: '/assets/props/voice_table.png',
+    width: 48,
+    height: 32,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  request_board: {
+    id: 'request_board',
+    key: 'prop-request-board',
+    kind: 'image',
+    url: '/assets/props/request_board.png',
+    width: 48,
+    height: 48,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
+  events_board: {
+    id: 'events_board',
+    key: 'prop-events-board',
+    kind: 'image',
+    url: '/assets/props/events_board.png',
+    width: 48,
+    height: 48,
+    originX: 0.5,
+    originY: 1,
+    depthRule: 'y-sort',
+    provisional: true,
+  },
 };
 
 export const REQUIRED_ASSET_IDS: readonly AssetLogicalId[] = [
@@ -486,6 +563,12 @@ export const REQUIRED_ASSET_IDS: readonly AssetLogicalId[] = [
   'lounge_sofa',
   'office_table',
   'office_desk',
+  'plaza_cobble',
+  'fountain',
+  'park_bench',
+  'voice_table',
+  'request_board',
+  'events_board',
 ] as const;
 
 export function getAssetEntry(id: AssetLogicalId): AssetManifestEntry {

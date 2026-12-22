@@ -7,6 +7,7 @@ import {
   fetchTownState,
   logoutAccount,
 } from '../network/apiClient.js';
+import { socketClient } from '../network/socketClient.js';
 import { navigate } from '../router.js';
 import { useSessionStore } from '../store/useSessionStore.js';
 
@@ -56,9 +57,11 @@ export function AccountPrivacyModal() {
     try {
       await logoutAccount();
       setAuthUser(null);
+      socketClient.reconnect();
       closeModal();
     } catch {
       setAuthUser(null);
+      socketClient.reconnect();
       closeModal();
     } finally {
       setBusy(false);
@@ -75,6 +78,7 @@ export function AccountPrivacyModal() {
     try {
       await deleteMyAccount();
       setAuthUser(null);
+      socketClient.reconnect();
       const town = await fetchTownState().catch(() => null);
       if (town) {
         applyTownState(town);

@@ -6,6 +6,9 @@ import {
   type AuthMeResponse,
   type AuthUser,
   type CouponClaimResponse,
+  type CreatePlazaEventInput,
+  type CreatePlazaReplyInput,
+  type CreatePlazaRequestInput,
   type CreateStoreInput,
   DEMO_STORE_SEEDS,
   type ForgotPasswordInput,
@@ -13,6 +16,9 @@ import {
   type HealthResponse,
   LOGO_MAX_BYTES,
   type LoginInput,
+  type PlazaEventItem,
+  type PlazaRequestItem,
+  type PlazaRequestReplyItem,
   type PublicStoreDetail,
   type PublicStoreQuestion,
   type PublicStoreSummary,
@@ -27,6 +33,7 @@ import {
   type UserDataExport,
   type UserStatus,
   type VerifyEmailInput,
+  type VoiceConfigResponse,
 } from '@saas-town/shared';
 
 export interface CreateReportInput {
@@ -523,5 +530,67 @@ export async function updateAdminUser(
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+  });
+}
+
+// --- Fase 3: Voz & Praça Central ---
+
+export async function fetchVoiceConfig(signal?: AbortSignal): Promise<VoiceConfigResponse> {
+  return apiFetchJson<VoiceConfigResponse>('/api/voice/config', { signal });
+}
+
+export async function fetchPlazaRequests(
+  category?: string,
+  signal?: AbortSignal,
+): Promise<PlazaRequestItem[]> {
+  const query = category?.trim() ? `?category=${encodeURIComponent(category.trim())}` : '';
+  const data = await apiFetchJson<{ requests: PlazaRequestItem[] }>(`/api/plaza/requests${query}`, {
+    signal,
+  });
+  return data.requests;
+}
+
+export async function createPlazaRequest(
+  input: CreatePlazaRequestInput,
+): Promise<{ request: PlazaRequestItem }> {
+  return apiFetchJson<{ request: PlazaRequestItem }>('/api/plaza/requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createPlazaReply(
+  requestId: string,
+  input: CreatePlazaReplyInput,
+): Promise<{ reply: PlazaRequestReplyItem }> {
+  return apiFetchJson<{ reply: PlazaRequestReplyItem }>(
+    `/api/plaza/requests/${encodeURIComponent(requestId)}/replies`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function fetchPlazaEvents(signal?: AbortSignal): Promise<PlazaEventItem[]> {
+  const data = await apiFetchJson<{ events: PlazaEventItem[] }>('/api/plaza/events', { signal });
+  return data.events;
+}
+
+export async function createPlazaEvent(
+  input: CreatePlazaEventInput,
+): Promise<{ event: PlazaEventItem }> {
+  return apiFetchJson<{ event: PlazaEventItem }>('/api/plaza/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deletePlazaEvent(eventId: string): Promise<{ ok: true }> {
+  return apiFetchJson<{ ok: true }>(`/api/plaza/events/${encodeURIComponent(eventId)}`, {
+    method: 'DELETE',
   });
 }

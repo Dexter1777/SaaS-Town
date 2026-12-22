@@ -33,9 +33,9 @@ function assertValidPng(url: string): void {
 }
 
 describe('assetManifest', () => {
-  it('maps all 25 required AssetLogicalId entries completely', () => {
-    expect(REQUIRED_ASSET_IDS).toHaveLength(25);
-    expect(Object.keys(ASSET_MANIFEST)).toHaveLength(25);
+  it('maps all 31 required AssetLogicalId entries completely', () => {
+    expect(REQUIRED_ASSET_IDS).toHaveLength(31);
+    expect(Object.keys(ASSET_MANIFEST)).toHaveLength(31);
     expect(isManifestComplete()).toBe(true);
 
     for (const id of REQUIRED_ASSET_IDS) {
@@ -58,7 +58,13 @@ describe('assetManifest', () => {
     expect(TILESET_META.tileHeight).toBe(TILE_SIZE);
     expect(TILESET_META.margin).toBe(1);
     expect(TILESET_META.spacing).toBe(2);
-    expect(Object.keys(TILE_INDICES)).toHaveLength(16);
+    expect(TILESET_META.columns).toBe(4);
+    expect(TILESET_META.rows).toBe(5);
+    expect(Object.keys(TILE_INDICES)).toHaveLength(20);
+    expect(TILE_INDICES.plaza_cobble).toBe(16);
+    expect(TILE_INDICES.plaza_cobble_alt).toBe(17);
+    expect(TILE_INDICES.plaza_border).toBe(18);
+    expect(TILE_INDICES.voice_zone_floor).toBe(19);
 
     expect(INTERIOR_TILESET_META.tileWidth).toBe(TILE_SIZE);
     expect(INTERIOR_TILESET_META.tileHeight).toBe(TILE_SIZE);
@@ -80,6 +86,7 @@ describe('assetManifest', () => {
       'interior_wood',
       'interior_carpet',
       'interior_wall',
+      'plaza_cobble',
     ] as const) {
       const entry = getAssetEntry(tileId);
       expect(entry.kind).toBe('tile');
@@ -103,6 +110,11 @@ describe('assetManifest', () => {
       'lounge_sofa',
       'office_table',
       'office_desk',
+      'fountain',
+      'park_bench',
+      'voice_table',
+      'request_board',
+      'events_board',
     ] as const;
 
     for (const propId of ySortProps) {
@@ -129,7 +141,7 @@ describe('assetManifest', () => {
 
   it('points every unique manifest URL to a non-empty valid PNG file under apps/web/public/', () => {
     const uniqueUrls = new Set(Object.values(ASSET_MANIFEST).map((entry) => entry.url));
-    expect(uniqueUrls.size).toBeGreaterThanOrEqual(21);
+    expect(uniqueUrls.size).toBeGreaterThanOrEqual(26);
 
     for (const url of uniqueUrls) {
       assertValidPng(url);

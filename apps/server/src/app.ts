@@ -16,6 +16,7 @@ import {
   createSqliteInteractionRepository,
   type InteractionRepository,
 } from './db/interactionRepository.js';
+import { createSqlitePlazaRepository, type PlazaRepository } from './db/plazaRepository.js';
 import { createSqliteSafetyRepository, type SafetyRepository } from './db/safetyRepository.js';
 import { runSeed } from './db/seed.js';
 import { createSqliteStoreRepository, type StoreRepository } from './db/storeRepository.js';
@@ -25,8 +26,10 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerFounderRoutes } from './routes/founder.js';
 import { registerInteractionsRoutes } from './routes/interactions.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
+import { registerPlazaRoutes } from './routes/plaza.js';
 import { registerSafetyRoutes } from './routes/safety.js';
 import { registerStoresRoutes } from './routes/stores.js';
+import { registerVoiceRoutes } from './routes/voice.js';
 import { bootstrapAdminFromEnv } from './services/authService.js';
 import { createEmailService, type EmailService } from './services/emailService.js';
 import { DEFAULT_UPLOADS_DIR } from './services/logoService.js';
@@ -39,6 +42,7 @@ export interface BuildAppOptions {
   safetyRepo?: SafetyRepository;
   authRepo?: AuthRepository;
   interactionRepo?: InteractionRepository;
+  plazaRepo?: PlazaRepository;
   emailService?: EmailService;
   databasePath?: string;
   uploadsDir?: string;
@@ -55,6 +59,7 @@ export interface BuiltAppContext {
   safetyRepo: SafetyRepository;
   authRepo: AuthRepository;
   interactionRepo: InteractionRepository;
+  plazaRepo: PlazaRepository;
   emailService: EmailService;
   realtime: RealtimeController | null;
 }
@@ -112,26 +117,35 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   let safetyRepo: SafetyRepository;
   let authRepo: AuthRepository;
   let interactionRepo: InteractionRepository;
+  let plazaRepo: PlazaRepository;
   let closeDb: (() => void) | null = null;
 
-  if (options.storeRepo && options.safetyRepo && options.authRepo && options.interactionRepo) {
+  if (
+    options.storeRepo &&
+    options.safetyRepo &&
+    options.authRepo &&
+    options.interactionRepo &&
+    options.plazaRepo
+  ) {
     storeRepo = options.storeRepo;
     safetyRepo = options.safetyRepo;
     authRepo = options.authRepo;
     interactionRepo = options.interactionRepo;
+    plazaRepo = options.plazaRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
     safetyRepo = options.safetyRepo ?? createSqliteSafetyRepository(dbClient.db);
     authRepo = options.authRepo ?? createSqliteAuthRepository(dbClient.db);
     interactionRepo = options.interactionRepo ?? createSqliteInteractionRepository(dbClient.db);
+    plazaRepo = options.plazaRepo ?? createSqlitePlazaRepository(dbClient.db);
     closeDb = dbClient.close;
   }
 
   const emailService = options.emailService ?? createEmailService();
 
   if (options.seedOnStart !== false) {
-    await runSeed(storeRepo);
+    await runSeed(storeRepo, plazaRepo);
     await bootstrapAdminFromEnv(authRepo);
   }
 
@@ -142,6 +156,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
           allowedOrigins,
           storeRepo,
           safetyRepo,
+          authRepo,
         });
 
   app.addHook('onClose', async () => {
@@ -199,10 +214,16 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     storeRepo,
     safetyRepo,
     interactionRepo,
+    plazaRepo,
     onStoreCreated: realtime ? (store) => realtime.emitStoreCreated(store) : undefined,
     onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
   });
+  registerPlazaRoutes(app, {
+    authRepo,
+    plazaRepo,
+  });
+  registerVoiceRoutes(app);
   registerSafetyRoutes(app, {
     safetyRepo,
     onBlockUpdated: realtime
@@ -221,6 +242,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     safetyRepo,
     authRepo,
     interactionRepo,
+    plazaRepo,
     emailService,
     realtime,
   };

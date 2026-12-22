@@ -20,6 +20,8 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import { useChatStore } from '../store/useChatStore.js';
 import { useSessionStore } from '../store/useSessionStore.js';
+import { useVoiceStore } from '../store/useVoiceStore.js';
+import { voiceTransport } from '../voice/WebRTCVoiceTransport.js';
 import { fetchBlocks } from './apiClient.js';
 
 export interface SceneRealtimeHandlers {
@@ -59,12 +61,56 @@ class SaaSTownSocketClient {
     const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io('/', {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      withCredentials: true,
       reconnection: true,
       reconnectionDelay: 1500,
       reconnectionDelayMax: 5000,
     });
 
     this.socket = socket;
+
+    voiceTransport.bindSender({
+      emitInvite: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:invite', payload);
+        }
+      },
+      emitAccept: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:accept', payload);
+        }
+      },
+      emitDecline: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:decline', payload);
+        }
+      },
+      emitLeave: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:leave', payload);
+        }
+      },
+      emitMuteState: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:mute_state', payload);
+        }
+      },
+      emitOffer: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:offer', payload);
+        }
+      },
+      emitAnswer: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:answer', payload);
+        }
+      },
+      emitIce: (payload) => {
+        if (this.socket?.connected) {
+          this.socket.emit('voice:ice', payload);
+        }
+      },
+    });
 
     socket.on('connect', () => {
       useSessionStore.getState().setSocketConnected(true);
@@ -190,15 +236,106 @@ class SaaSTownSocketClient {
       useSessionStore.getState().removeTownStore(payload.slug, payload.lotIndex);
       this.handlers?.onTownStoresChanged?.();
     });
+
+    // Fase 3: Voz consentida & presença "De plantão"
+    socket.on('voice:invite', (payload) => {
+      useVoiceStore.getState().setPendingInvite(payload);
+    });
+
+    socket.on('voice:declined', (payload) => {
+      voiceTransport.showNotice(`${payload.byDisplayName} recusou o convite de voz.`);
+    });
+
+    socket.on('voice:room_state', (payload) => {
+      void voiceTransport.handleRoomState(payload);
+    });
+
+    socket.on('voice:participant_joined', (payload) => {
+      useVoiceStore.getState().upsertParticipant(payload.voiceRoomId, payload.participant);
+      void voiceTransport.handleParticipantJoined(
+        payload.voiceRoomId,
+        payload.participant.actorKey,
+      );
+    });
+
+    socket.on('voice:participant_left', (payload) => {
+      const selfKey = useSessionStore.getState().actorKey;
+      if (payload.actorKey === selfKey) {
+        if (payload.reason === 'switched') {
+          return;
+        }
+        const activeRoom = useVoiceStore.getState().activeRoom;
+        if (!activeRoom || activeRoom.voiceRoomId === payload.voiceRoomId) {
+          voiceTransport.stopAll();
+        }
+        if (payload.reason === 'moved_away') {
+          voiceTransport.showNotice('Você se afastou da mesa e saiu da conversa por voz.');
+        } else if (payload.reason === 'blocked') {
+          voiceTransport.showNotice('Chamada encerrada por bloqueio de segurança.');
+        }
+        return;
+      }
+      useVoiceStore.getState().removeParticipant(payload.voiceRoomId, payload.actorKey);
+      voiceTransport.handleParticipantLeft(payload.actorKey);
+    });
+
+    socket.on('voice:mute_state', (payload) => {
+      useVoiceStore
+        .getState()
+        .setParticipantMuted(payload.voiceRoomId, payload.actorKey, payload.muted);
+    });
+
+    socket.on('voice:offer', (payload) => {
+      void voiceTransport.handleOffer(payload);
+    });
+
+    socket.on('voice:answer', (payload) => {
+      void voiceTransport.handleAnswer(payload);
+    });
+
+    socket.on('voice:ice', (payload) => {
+      void voiceTransport.handleIce(payload);
+    });
+
+    socket.on('voice:error', (payload) => {
+      voiceTransport.showNotice(payload.message);
+      if (payload.code === 'AUTH_REQUIRED') {
+        useSessionStore.getState().openModal('auth', { authMode: 'login' });
+      }
+    });
+
+    socket.on('office:presence_changed', (payload) => {
+      useVoiceStore.getState().setOfficePresence(payload);
+      this.handlers?.onTownStoresChanged?.();
+    });
+
+    socket.on('office:presence_snapshot', (payload) => {
+      useVoiceStore.getState().setOfficePresenceSnapshot(payload.presences);
+      this.handlers?.onTownStoresChanged?.();
+    });
   }
 
   public disconnect(): void {
+    voiceTransport.stopAll();
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
     }
     this.roomPlayers.clear();
     useSessionStore.getState().setSocketConnected(false);
+  }
+
+  /**
+   * Reabre o handshake Socket.IO após login/cadastro/logout para atualizar o cookie `st_session`
+   * no servidor (essencial para voz autenticada e presença "De plantão").
+   */
+  public reconnect(): void {
+    if (!this.socket) {
+      this.connect();
+      return;
+    }
+    this.disconnect();
+    this.connect();
   }
 
   public setSceneHandlers(handlers: SceneRealtimeHandlers): PlayerSnapshot[] {

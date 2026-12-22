@@ -13,6 +13,7 @@ import type {
   BlockPropPlacement,
   LotDefinition,
   NamedCollider,
+  PlazaHotspot,
   Point,
   Rect,
   Size,
@@ -223,7 +224,116 @@ const BLOCK0_PROPS: readonly BlockPropPlacement[] = [
     y: 216,
     collider: { x: 734, y: 206, width: 16, height: 10 },
   },
+  // Praça Central (ao sul da calçada sul)
+  {
+    id: 'plaza-fountain',
+    assetId: 'fountain',
+    x: 384,
+    y: 556,
+    label: 'Fonte Central',
+    collider: { x: 356, y: 532, width: 56, height: 24 },
+  },
+  {
+    id: 'plaza-bench-west',
+    assetId: 'park_bench',
+    x: 272,
+    y: 504,
+    collider: { x: 252, y: 492, width: 40, height: 12 },
+  },
+  {
+    id: 'plaza-bench-east',
+    assetId: 'park_bench',
+    x: 496,
+    y: 504,
+    collider: { x: 476, y: 492, width: 40, height: 12 },
+  },
+  {
+    id: 'plaza-voice-mesa-1',
+    assetId: 'voice_table',
+    x: 240,
+    y: 576,
+    label: 'Mesa de Voz 1',
+    collider: { x: 224, y: 558, width: 32, height: 18 },
+  },
+  {
+    id: 'plaza-voice-mesa-2',
+    assetId: 'voice_table',
+    x: 528,
+    y: 576,
+    label: 'Mesa de Voz 2',
+    collider: { x: 512, y: 558, width: 32, height: 18 },
+  },
+  {
+    id: 'plaza-request-board',
+    assetId: 'request_board',
+    x: 176,
+    y: 492,
+    label: 'Estou procurando...',
+    collider: { x: 152, y: 476, width: 48, height: 16 },
+  },
+  {
+    id: 'plaza-events-board',
+    assetId: 'events_board',
+    x: 592,
+    y: 492,
+    label: 'Eventos',
+    collider: { x: 568, y: 476, width: 48, height: 16 },
+  },
 ];
+
+const PLAZA_RECT: Rect = { x: 112, y: 448, width: 544, height: 192 };
+
+const PLAZA_HOTSPOTS: readonly PlazaHotspot[] = [
+  {
+    id: 'mesa-1',
+    kind: 'voice_table',
+    label: 'Mesa de Voz 1',
+    rect: { x: 208, y: 546, width: 64, height: 56 },
+    interactX: 240,
+    interactY: 594,
+    voiceRoomId: 'voice:plaza:mesa-1',
+  },
+  {
+    id: 'mesa-2',
+    kind: 'voice_table',
+    label: 'Mesa de Voz 2',
+    rect: { x: 496, y: 546, width: 64, height: 56 },
+    interactX: 528,
+    interactY: 594,
+    voiceRoomId: 'voice:plaza:mesa-2',
+  },
+  {
+    id: 'request-board',
+    kind: 'request_board',
+    label: 'Estou procurando...',
+    rect: { x: 144, y: 468, width: 64, height: 56 },
+    interactX: 176,
+    interactY: 512,
+  },
+  {
+    id: 'events-board',
+    kind: 'events_board',
+    label: 'Eventos',
+    rect: { x: 560, y: 468, width: 64, height: 56 },
+    interactX: 592,
+    interactY: 512,
+  },
+];
+
+const PROP_COLLIDER_KINDS: Readonly<
+  Partial<Record<BlockPropPlacement['assetId'], NamedCollider['kind']>>
+> = {
+  car_red: 'car',
+  streetlamp: 'streetlamp',
+  tree: 'streetlamp',
+  bus_stop: 'bus_stop',
+  cafe_table: 'cafe_table',
+  fountain: 'fountain',
+  park_bench: 'park_bench',
+  voice_table: 'voice_table',
+  request_board: 'plaza_board',
+  events_board: 'plaza_board',
+};
 
 function buildColliders(): NamedCollider[] {
   const borders: NamedCollider[] = [
@@ -245,7 +355,7 @@ function buildColliders(): NamedCollider[] {
     {
       id: 'border-south',
       kind: 'border',
-      rect: { x: 0, y: 448, width: BLOCK0_WIDTH_PX, height: 32 },
+      rect: { x: 0, y: 656, width: BLOCK0_WIDTH_PX, height: 16 },
     },
     { id: 'alley-north-gate', kind: 'border', rect: { x: 368, y: 64, width: 32, height: 88 } },
   ];
@@ -259,16 +369,7 @@ function buildColliders(): NamedCollider[] {
   const propColliders: NamedCollider[] = [];
   for (const prop of BLOCK0_PROPS) {
     if (!prop.collider) continue;
-    const kind: NamedCollider['kind'] =
-      prop.assetId === 'car_red'
-        ? 'car'
-        : prop.assetId === 'streetlamp' || prop.assetId === 'tree'
-          ? 'streetlamp'
-          : prop.assetId === 'bus_stop'
-            ? 'bus_stop'
-            : prop.assetId === 'cafe_table'
-              ? 'cafe_table'
-              : 'billboard_street';
+    const kind: NamedCollider['kind'] = PROP_COLLIDER_KINDS[prop.assetId] ?? 'billboard_street';
 
     propColliders.push({
       id: prop.id,
@@ -293,6 +394,8 @@ export const BLOCK0_LAYOUT: BlockCollisionMap = {
   roadBand: { x: 16, y: 256, width: BLOCK0_WIDTH_PX - 32, height: 112 },
   crosswalkRect: { x: 352, y: 256, width: 64, height: 112 },
   southSidewalkBand: { x: 16, y: 368, width: BLOCK0_WIDTH_PX - 32, height: 80 },
+  plazaRect: { ...PLAZA_RECT },
+  plazaHotspots: PLAZA_HOTSPOTS.map((h) => ({ ...h, rect: { ...h.rect } })),
   lots: [...STREET_1_LOTS],
   props: [...BLOCK0_PROPS],
   colliders: buildColliders(),

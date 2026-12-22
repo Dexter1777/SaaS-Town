@@ -6,6 +6,7 @@ import * as schema from './schema.js';
 import {
   CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL,
   CREATE_PHASE2_TABLES_SQL,
+  CREATE_PHASE3_TABLES_SQL,
   CREATE_REPORTS_TABLE_SQL,
   CREATE_SAAS_STORES_TABLE_SQL,
   CREATE_USER_BLOCKS_TABLE_SQL,
@@ -91,6 +92,7 @@ export function createDatabase(
   ensureSaasStoresColumns(sqlite);
   sqlite.exec(CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL);
   sqlite.exec(CREATE_PHASE2_TABLES_SQL);
+  sqlite.exec(CREATE_PHASE3_TABLES_SQL);
   sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);
 

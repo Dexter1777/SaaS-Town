@@ -6,6 +6,14 @@ import type {
   PublicStoreDetail,
   RoomId,
 } from './types.js';
+import type {
+  OfficePresencePayload,
+  VoiceInvitePayload,
+  VoiceParticipant,
+  VoiceRoomId,
+  VoiceRoomStatePayload,
+  VoiceSignalPayload,
+} from './voiceTypes.js';
 
 export function storeRoomId(slug: string): RoomId {
   return `store:${slug}`;
@@ -163,6 +171,11 @@ export interface StoreRemovedPayload {
   lotIndex: number | null;
 }
 
+export type VoiceLeaveReason = 'left' | 'moved_away' | 'blocked' | 'disconnected' | 'switched';
+
+export type VoiceErrorCode =
+  'AUTH_REQUIRED' | 'ROOM_FULL' | 'BLOCKED' | 'INVALID_ZONE' | 'NOT_IN_ZONE' | 'TARGET_UNAVAILABLE';
+
 export interface ClientToServerEvents {
   'player:join': (payload: PlayerJoinPayload, ack?: (response: PlayerJoinAck) => void) => void;
   'player:move': (payload: PlayerMovePayload) => void;
@@ -180,6 +193,14 @@ export interface ClientToServerEvents {
     ack?: (response: PlayerTeleportAck) => void,
   ) => void;
   'chat:send': (payload: ChatSendPayload, ack?: (response: ChatSendAck) => void) => void;
+  'voice:invite': (payload: { voiceRoomId: VoiceRoomId; targetActorKey?: string }) => void;
+  'voice:accept': (payload: { inviteId?: string; voiceRoomId: VoiceRoomId }) => void;
+  'voice:decline': (payload: { inviteId: string; voiceRoomId: VoiceRoomId }) => void;
+  'voice:leave': (payload: { voiceRoomId: VoiceRoomId }) => void;
+  'voice:mute_state': (payload: { voiceRoomId: VoiceRoomId; muted: boolean }) => void;
+  'voice:offer': (payload: VoiceSignalPayload) => void;
+  'voice:answer': (payload: VoiceSignalPayload) => void;
+  'voice:ice': (payload: VoiceSignalPayload) => void;
 }
 
 export interface ServerToClientEvents {
@@ -196,4 +217,31 @@ export interface ServerToClientEvents {
   'store:created': (payload: StoreEventPayload) => void;
   'store:updated': (payload: StoreEventPayload) => void;
   'store:removed': (payload: StoreRemovedPayload) => void;
+  'voice:invite': (payload: VoiceInvitePayload) => void;
+  'voice:declined': (payload: {
+    inviteId: string;
+    voiceRoomId: VoiceRoomId;
+    byDisplayName: string;
+  }) => void;
+  'voice:room_state': (payload: VoiceRoomStatePayload) => void;
+  'voice:participant_joined': (payload: {
+    voiceRoomId: VoiceRoomId;
+    participant: VoiceParticipant;
+  }) => void;
+  'voice:participant_left': (payload: {
+    voiceRoomId: VoiceRoomId;
+    actorKey: string;
+    reason: VoiceLeaveReason;
+  }) => void;
+  'voice:mute_state': (payload: {
+    voiceRoomId: VoiceRoomId;
+    actorKey: string;
+    muted: boolean;
+  }) => void;
+  'voice:offer': (payload: VoiceSignalPayload) => void;
+  'voice:answer': (payload: VoiceSignalPayload) => void;
+  'voice:ice': (payload: VoiceSignalPayload) => void;
+  'voice:error': (payload: { code: VoiceErrorCode; message: string }) => void;
+  'office:presence_changed': (payload: OfficePresencePayload) => void;
+  'office:presence_snapshot': (payload: { presences: OfficePresencePayload[] }) => void;
 }
