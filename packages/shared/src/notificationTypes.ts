@@ -5,6 +5,7 @@ export const NOTIFICATION_KINDS = [
   'store_question',
   'store_question_answer',
   'topic_request',
+  'event_reminder',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -14,6 +15,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   store_question: 'Perguntas na sua loja',
   store_question_answer: 'Respostas às suas perguntas em lojas',
   topic_request: 'Resumo diário de pedidos nos seus temas',
+  event_reminder: 'Lembrete de encontro',
 };
 
 export const UNSUBSCRIBE_SCOPES = [...NOTIFICATION_KINDS, 'weekly_digest', 'all'] as const;
@@ -25,7 +27,7 @@ export interface NotificationItem {
   kind: NotificationKind;
   title: string;
   body: string;
-  referenceType: 'plaza_request' | 'store_question' | 'store';
+  referenceType: 'plaza_request' | 'store_question' | 'store' | 'plaza_event';
   referenceId: string;
   storeSlug: string | null;
   topic: CommunityTopic | null;
@@ -39,6 +41,7 @@ export interface NotificationPreferences {
   emailStoreQuestionAnswer: boolean;
   emailTopicDigest: boolean;
   emailWeeklyDigest: boolean;
+  emailEventReminder: boolean;
   updatedAt: string;
 }
 
@@ -48,6 +51,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: Omit<NotificationPreferences, 'up
   emailStoreQuestionAnswer: true,
   emailTopicDigest: true,
   emailWeeklyDigest: false,
+  emailEventReminder: true,
 };
 
 const NOTIFICATION_KIND_SET: ReadonlySet<string> = new Set(NOTIFICATION_KINDS);

@@ -123,6 +123,12 @@ export interface UserDataExport {
     isHidden: boolean;
     createdAt: string;
   }>;
+  eventRsvps?: Array<{
+    eventId: string;
+    eventTitle: string | null;
+    reminderEnabled: boolean;
+    createdAt: string;
+  }>;
 }
 
 export type LgpdExportPayload = UserDataExport;

@@ -1,4 +1,5 @@
 import type { CommunityTopic, HelpRequestKind, HelpRequestStatus } from './communityTypes.js';
+import type { EventFormat, EventVenueKind } from './eventTypes.js';
 
 export interface PlazaRequestReplyItem {
   id: string;
@@ -48,8 +49,19 @@ export interface PlazaEventItem {
   title: string;
   description: string;
   category: string | null;
+  format: EventFormat;
+  topic: CommunityTopic | null;
   startsAt: string;
+  durationMinutes: number;
+  timezone: string;
   recurrence: string | null;
+  venueKind: EventVenueKind;
+  venueStoreSlug: string | null;
+  venueLabel: string;
+  externalUrl: string | null;
+  rsvpCount: number;
+  viewerRsvped?: boolean;
+  viewerReminderEnabled?: boolean;
   createdBy: string;
   createdAt: string;
 }
@@ -58,6 +70,13 @@ export interface CreatePlazaEventInput {
   title: string;
   description: string;
   category?: string | null;
+  format?: EventFormat;
+  topic?: CommunityTopic | null;
   startsAt: string;
+  durationMinutes?: number;
+  timezone?: string;
   recurrence?: string | null;
+  venueKind?: EventVenueKind;
+  venueStoreSlug?: string | null;
+  externalUrl?: string | null;
 }

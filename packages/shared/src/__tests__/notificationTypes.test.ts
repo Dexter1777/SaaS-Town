@@ -18,6 +18,7 @@ describe('Fase 2 — contratos de notificações', () => {
       'store_question',
       'store_question_answer',
       'topic_request',
+      'event_reminder',
     ]);
     for (const kind of NOTIFICATION_KINDS) {
       expect(NOTIFICATION_KIND_LABELS[kind].trim().length).toBeGreaterThan(0);
@@ -33,6 +34,7 @@ describe('Fase 2 — contratos de notificações', () => {
       'store_question',
       'store_question_answer',
       'topic_request',
+      'event_reminder',
       'weekly_digest',
       'all',
     ]);
@@ -49,6 +51,7 @@ describe('Fase 2 — contratos de notificações', () => {
       emailStoreQuestionAnswer: true,
       emailTopicDigest: true,
       emailWeeklyDigest: false,
+      emailEventReminder: true,
     });
     expect(UNANSWERED_BILLBOARD_HOURS).toBe(48);
     expect(PLAZA_BILLBOARD_SLOT_ID).toBe('bb-tower-east-plaza');
