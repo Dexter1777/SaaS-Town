@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { HealthResponse } from '@saas-town/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -83,6 +86,47 @@ describe('server seed and health endpoint', () => {
       }
     } finally {
       await app.close();
+    }
+  });
+
+  it('serves SPA index.html and static JS assets with HTTP 200 in production mode', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const webAssetsDir = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      '../../../web/dist/assets',
+    );
+    const jsAsset = readdirSync(webAssetsDir).find((name) => name.endsWith('.js'));
+    expect(jsAsset).toBeTruthy();
+
+    const app = await buildApp({
+      databasePath: ':memory:',
+      logger: false,
+      enforceProductionEnv: false,
+      enableRealtime: false,
+      enableBillboardTimer: false,
+      enableNotificationScheduler: false,
+    });
+
+    try {
+      const rootRes = await app.inject({ method: 'GET', url: '/' });
+      expect(rootRes.statusCode).toBe(200);
+      expect(rootRes.headers['content-type']).toContain('text/html');
+      expect(rootRes.body).toContain('<div id="root"></div>');
+
+      const assetRes = await app.inject({ method: 'GET', url: `/assets/${jsAsset}` });
+      expect(assetRes.statusCode).toBe(200);
+      expect(assetRes.headers['content-type']).toContain('application/javascript');
+
+      const missingApiRes = await app.inject({ method: 'GET', url: '/api/does-not-exist' });
+      expect(missingApiRes.statusCode).toBe(404);
+    } finally {
+      await app.close();
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
     }
   });
 });

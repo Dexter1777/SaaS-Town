@@ -75,6 +75,7 @@ const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
 const STATIC_MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
@@ -83,7 +84,10 @@ const STATIC_MIME_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 export interface BuildAppOptions {
@@ -483,10 +487,10 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
       ) {
         const mime =
           STATIC_MIME_TYPES[extname(candidate).toLowerCase()] ?? 'application/octet-stream';
-        return reply.type(mime).send(readFileSync(candidate));
+        return reply.code(200).type(mime).send(readFileSync(candidate));
       }
 
-      return reply.type('text/html; charset=utf-8').send(readFileSync(indexHtmlPath));
+      return reply.code(200).type('text/html; charset=utf-8').send(readFileSync(indexHtmlPath));
     });
   }
 
