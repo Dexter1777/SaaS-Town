@@ -73,11 +73,15 @@ export interface AuthRoutesOptions {
   storeRepo: StoreRepository;
   emailService: EmailService;
   webUrl: string;
+  autoVerifyEmail?: boolean;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
 }
 
 export function registerAuthRoutes(app: FastifyInstance, options: AuthRoutesOptions): void {
   const { authRepo, storeRepo, emailService, onStoreRemoved } = options;
+  const autoVerifyEmail =
+    options.autoVerifyEmail ??
+    (process.env.ALLOW_CONSOLE_EMAIL === 'true' && !process.env.SMTP_HOST?.trim());
   const baseUrl = options.webUrl.replace(/\/+$/, '');
   const authRateLimiter = createRateLimiter({ max: 20, windowMs: 60_000 });
   const forgotRateLimiter = createRateLimiter({ max: 10, windowMs: 60_000 });
@@ -124,32 +128,35 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRoutesOpti
       displayName,
       skin,
       intentTag,
+      emailVerifiedAt: autoVerifyEmail ? new Date().toISOString() : null,
     });
 
     await authRepo.recordConsent(created.id, 'terms', policyVersion);
     await authRepo.recordConsent(created.id, 'privacy', policyVersion);
 
-    const verifyToken = generateOpaqueToken();
-    await authRepo.createEmailToken(
-      created.id,
-      'verify_email',
-      hashToken(verifyToken),
-      new Date(Date.now() + EMAIL_VERIFY_TTL_MS).toISOString(),
-    );
+    if (!autoVerifyEmail) {
+      const verifyToken = generateOpaqueToken();
+      await authRepo.createEmailToken(
+        created.id,
+        'verify_email',
+        hashToken(verifyToken),
+        new Date(Date.now() + EMAIL_VERIFY_TTL_MS).toISOString(),
+      );
 
-    await emailService.sendVerificationEmail({
-      to: created.email,
-      displayName: created.displayName,
-      token: verifyToken,
-      verifyUrl: `${baseUrl}/verificar-email?token=${encodeURIComponent(verifyToken)}`,
-    });
+      await emailService.sendVerificationEmail({
+        to: created.email,
+        displayName: created.displayName,
+        token: verifyToken,
+        verifyUrl: `${baseUrl}/verificar-email?token=${encodeURIComponent(verifyToken)}`,
+      });
+    }
 
     const sessionToken = await issueSession(created.id);
     setSessionCookie(reply, sessionToken);
 
     return reply.code(201).send({
       user: toAuthUser(created),
-      verificationRequired: true,
+      verificationRequired: !autoVerifyEmail,
     });
   });
 

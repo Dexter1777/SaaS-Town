@@ -797,5 +797,49 @@ describe('Phase 0 — Segurança e Limpeza (0.1–0.5)', () => {
     } finally {
       infoSpy.mockRestore();
     }
+
+    // In beta mode (ALLOW_CONSOLE_EMAIL=true without SMTP_HOST), register auto-verifies accounts
+    const prevAllow = process.env.ALLOW_CONSOLE_EMAIL;
+    const prevSmtp = process.env.SMTP_HOST;
+    process.env.ALLOW_CONSOLE_EMAIL = 'true';
+    delete process.env.SMTP_HOST;
+    const ctx = await buildAppWithContext({
+      databasePath: ':memory:',
+      logger: false,
+      enforceProductionEnv: false,
+      enableRealtime: false,
+      enableBillboardTimer: false,
+      enableNotificationScheduler: false,
+    });
+    try {
+      const regRes = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: {
+          email: 'beta-auto@example.com',
+          password: 'password1234',
+          displayName: 'BetaTester',
+          acceptedTerms: true,
+          acceptedPrivacy: true,
+        },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const body = regRes.json<{
+        user: { emailVerified: boolean };
+        verificationRequired: boolean;
+      }>();
+      expect(body.user.emailVerified).toBe(true);
+      expect(body.verificationRequired).toBe(false);
+    } finally {
+      await ctx.app.close();
+      if (prevAllow === undefined) {
+        delete process.env.ALLOW_CONSOLE_EMAIL;
+      } else {
+        process.env.ALLOW_CONSOLE_EMAIL = prevAllow;
+      }
+      if (prevSmtp !== undefined) {
+        process.env.SMTP_HOST = prevSmtp;
+      }
+    }
   });
 });

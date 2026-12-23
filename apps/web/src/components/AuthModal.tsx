@@ -181,10 +181,14 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
         policyVersion: CONSENT_POLICY_VERSION,
       });
       await syncAfterAuth(user);
-      setSuccessMsg(
-        'Conta criada! Enviamos um link de verificação para o seu e-mail (em dev, o token aparece no console do servidor).',
-      );
-      setMode('verify_email');
+      if (user.emailVerified) {
+        handleClose();
+      } else {
+        setSuccessMsg(
+          'Conta criada! Enviamos um link de verificação para o seu e-mail (em dev, o token aparece no console do servidor).',
+        );
+        setMode('verify_email');
+      }
     } catch (err: unknown) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível criar a conta.');
     } finally {
