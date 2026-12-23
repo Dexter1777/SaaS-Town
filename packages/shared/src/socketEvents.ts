@@ -1,3 +1,4 @@
+import type { NotificationItem } from './notificationTypes.js';
 import type {
   ActiveBillboardSlot,
   AvatarSkinId,
@@ -288,4 +289,5 @@ export interface ServerToClientEvents {
   'office:presence_snapshot': (payload: { presences: OfficePresencePayload[] }) => void;
   'block:unlocked': (payload: BlockUnlockedPayload) => void;
   'billboards:rotated': (payload: BillboardsRotatedPayload) => void;
+  'notification:new': (payload: { notification: NotificationItem; unreadCount: number }) => void;
 }

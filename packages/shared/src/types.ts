@@ -68,6 +68,10 @@ export interface ActiveBillboardSlot extends BillboardSlotDefinition {
   accentColor: string;
   tagline: string;
   isNew: boolean;
+  contentKind?: 'store' | 'unanswered_request';
+  plazaRequestId?: string | null;
+  plazaRequestTopic?: CommunityTopic | null;
+  unansweredHours?: number | null;
 }
 
 export interface TownBlockRecord {

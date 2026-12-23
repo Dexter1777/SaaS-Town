@@ -168,3 +168,7 @@ export const PRODUCT_STAGE_LABELS: Record<(typeof PRODUCT_STAGES)[number], strin
 
 export const STORE_PRESENTATION_LONG_MAX = 400;
 export const STORE_PRESENTATION_PARTNERSHIP_MAX = 300;
+
+export const UNANSWERED_BILLBOARD_HOURS = 48;
+export const PLAZA_BILLBOARD_SLOT_ID = 'bb-tower-east-plaza';
+export const NOTIFICATIONS_MAX_LIMIT = 50;

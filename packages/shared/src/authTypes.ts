@@ -1,5 +1,6 @@
 import type { CommunityTopic } from './communityTypes.js';
 import type { FounderStoreRecord, QuestionLeadKind, QuestionLeadStatus } from './founderTypes.js';
+import type { NotificationItem, NotificationPreferences } from './notificationTypes.js';
 import type { AvatarSkinId, ReportTargetType } from './types.js';
 
 export type UserRole = 'member' | 'admin';
@@ -112,4 +113,8 @@ export interface UserDataExport {
   couponClaims: UserDataExportCouponClaim[];
   blocks: UserDataExportBlock[];
   reports: UserDataExportReport[];
+  notificationPreferences?: NotificationPreferences;
+  notifications?: NotificationItem[];
 }
+
+export type LgpdExportPayload = UserDataExport;
