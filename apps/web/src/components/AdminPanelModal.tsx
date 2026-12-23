@@ -4,6 +4,21 @@ import {
   type AdminStoreAction,
   type AdminStoreReviewItem,
   type AdminUserSummary,
+  COMMUNITY_TOPIC_LABELS,
+  COMMUNITY_TOPICS,
+  type CommunityTopic,
+  EVENT_DEFAULT_DURATION_MINUTES,
+  EVENT_FORMAT_LABELS,
+  EVENT_FORMATS,
+  EVENT_MAX_DURATION_MINUTES,
+  EVENT_MIN_DURATION_MINUTES,
+  EVENT_TIMEZONE,
+  EVENT_VENUE_KINDS,
+  EVENT_VENUE_LABELS,
+  type EventFormat,
+  type EventVenueKind,
+  formatDateTimeSaoPaulo,
+  normalizeEventStartsAtIso,
   type PlazaEventItem,
   PRODUCT_STAGE_LABELS,
 } from '@saas-town/shared';
@@ -42,6 +57,12 @@ export function AdminPanelModal() {
   const [evCategory, setEvCategory] = useState('Demo Day');
   const [evStartsAt, setEvStartsAt] = useState('');
   const [evRecurrence, setEvRecurrence] = useState('');
+  const [evFormat, setEvFormat] = useState<EventFormat>('encontro_comunidade');
+  const [evTopic, setEvTopic] = useState<CommunityTopic | ''>('');
+  const [evDuration, setEvDuration] = useState<number>(EVENT_DEFAULT_DURATION_MINUTES);
+  const [evVenueKind, setEvVenueKind] = useState<EventVenueKind>('plaza_mesa_1');
+  const [evVenueStoreSlug, setEvVenueStoreSlug] = useState('');
+  const [evExternalUrl, setEvExternalUrl] = useState('');
   const [rejectingStoreId, setRejectingStoreId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [reportReasons, setReportReasons] = useState<Record<string, string>>({});
@@ -215,18 +236,31 @@ export function AdminPanelModal() {
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const iso = new Date(evStartsAt).toISOString();
+      const iso = normalizeEventStartsAtIso(evStartsAt);
+      if (!iso) {
+        setErrorMsg('Data/hora inválida.');
+        setBusy(false);
+        return;
+      }
       await createPlazaEvent({
         title: evTitle.trim(),
         description: evDesc.trim(),
         category: evCategory.trim() || null,
         startsAt: iso,
         recurrence: evRecurrence.trim() || null,
+        format: evFormat,
+        topic: evTopic || null,
+        durationMinutes: evDuration,
+        timezone: EVENT_TIMEZONE,
+        venueKind: evVenueKind,
+        venueStoreSlug: evVenueKind === 'store_office' ? evVenueStoreSlug || null : null,
+        externalUrl: evExternalUrl.trim() || null,
       });
       setEvTitle('');
       setEvDesc('');
       setEvStartsAt('');
       setEvRecurrence('');
+      setEvExternalUrl('');
       setFeedback('Evento criado na agenda da Praça Central.');
       await loadAll();
     } catch (err: unknown) {
@@ -751,7 +785,9 @@ export function AdminPanelModal() {
               onSubmit={handleCreateEvent}
               className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3.5"
             >
-              <p className="font-semibold text-white">Agendar novo evento na Praça Central</p>
+              <p className="font-semibold text-white">
+                Agendar novo encontro ({EVENT_TIMEZONE} · Brasília)
+              </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
@@ -766,6 +802,49 @@ export function AdminPanelModal() {
                   value={evCategory}
                   onChange={(event) => setEvCategory(event.target.value)}
                   placeholder="Categoria (ex.: Demo Day)"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <select
+                  value={evFormat}
+                  onChange={(event) => setEvFormat(event.target.value as EventFormat)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                >
+                  {EVENT_FORMATS.map((fmt) => (
+                    <option key={fmt} value={fmt}>
+                      {EVENT_FORMAT_LABELS[fmt]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={evTopic}
+                  onChange={(event) => setEvTopic(event.target.value as CommunityTopic | '')}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                >
+                  <option value="">Sem tema específico</option>
+                  {COMMUNITY_TOPICS.map((t) => (
+                    <option key={t} value={t}>
+                      {COMMUNITY_TOPIC_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={evVenueKind}
+                  onChange={(event) => setEvVenueKind(event.target.value as EventVenueKind)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                >
+                  {EVENT_VENUE_KINDS.map((vk) => (
+                    <option key={vk} value={vk}>
+                      {EVENT_VENUE_LABELS[vk]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={EVENT_MIN_DURATION_MINUTES}
+                  max={EVENT_MAX_DURATION_MINUTES}
+                  value={evDuration}
+                  onChange={(event) => setEvDuration(Number(event.target.value))}
+                  placeholder="Duração (min)"
                   className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
                 />
                 <input
@@ -783,6 +862,29 @@ export function AdminPanelModal() {
                   className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
                 />
               </div>
+              {evVenueKind === 'store_office' ? (
+                <select
+                  value={evVenueStoreSlug}
+                  onChange={(event) => setEvVenueStoreSlug(event.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                >
+                  <option value="">Selecione a loja anfitriã...</option>
+                  {stores
+                    .filter((s) => s.status === 'approved' || s.isDemo)
+                    .map((s) => (
+                      <option key={s.id} value={s.slug}>
+                        {s.name}
+                      </option>
+                    ))}
+                </select>
+              ) : null}
+              <input
+                type="url"
+                value={evExternalUrl}
+                onChange={(event) => setEvExternalUrl(event.target.value)}
+                placeholder="Link externo opcional (ex.: Meet para > 5 pessoas)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+              />
               <textarea
                 rows={2}
                 required
@@ -811,8 +913,8 @@ export function AdminPanelModal() {
                   <div>
                     <p className="font-semibold text-white">{ev.title}</p>
                     <p className="text-slate-400">
-                      {ev.recurrence ? `${ev.recurrence} · ` : ''}
-                      {ev.category ?? 'Evento'} · {new Date(ev.startsAt).toLocaleString('pt-BR')}
+                      {EVENT_FORMAT_LABELS[ev.format]} · {ev.venueLabel} ·{' '}
+                      {formatDateTimeSaoPaulo(ev.startsAt)} (Brasília) · {ev.rsvpCount} conf.
                     </p>
                   </div>
                   <button

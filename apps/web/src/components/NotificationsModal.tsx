@@ -97,6 +97,11 @@ export function NotificationsModal() {
     if (item.kind === 'store_question_answer' && item.storeSlug) {
       closeModal();
       navigate(`/loja/${encodeURIComponent(item.storeSlug)}`);
+      return;
+    }
+
+    if (item.kind === 'event_reminder') {
+      openModal('plaza_events');
     }
   };
 

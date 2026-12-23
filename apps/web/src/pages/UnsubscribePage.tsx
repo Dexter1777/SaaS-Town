@@ -8,6 +8,7 @@ const SCOPE_LABELS: Record<UnsubscribeScope, string> = {
   store_question: 'perguntas na sua loja',
   store_question_answer: 'respostas às suas perguntas em lojas',
   topic_request: 'resumo diário de pedidos nos seus temas',
+  event_reminder: 'lembretes de encontros',
   weekly_digest: 'resumo semanal da comunidade',
   all: 'todos os e-mails de notificação da comunidade',
 };

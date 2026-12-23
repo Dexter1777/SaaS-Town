@@ -74,6 +74,15 @@ const MOCK_EVENTS: PlazaEventItem[] = [
     recurrence: 'Semanal · Quintas 18h',
     createdBy: 'admin',
     createdAt: new Date().toISOString(),
+    format: 'encontro_comunidade',
+    topic: null,
+    durationMinutes: 60,
+    timezone: 'America/Sao_Paulo',
+    venueKind: 'plaza_mesa_1',
+    venueStoreSlug: null,
+    venueLabel: 'Praça Central · Mesa 1',
+    externalUrl: null,
+    rsvpCount: 0,
   },
 ];
 

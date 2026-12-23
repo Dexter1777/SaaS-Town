@@ -891,3 +891,26 @@ export async function deletePlazaEvent(eventId: string): Promise<{ ok: true }> {
     method: 'DELETE',
   });
 }
+
+export async function setPlazaEventRsvp(
+  eventId: string,
+  attending: boolean,
+  reminderEnabled?: boolean,
+): Promise<PlazaEventItem> {
+  const data = await apiFetchJson<{ event: PlazaEventItem }>(
+    `/api/plaza/events/${encodeURIComponent(eventId)}/rsvp`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        attending,
+        ...(reminderEnabled !== undefined ? { reminderEnabled } : {}),
+      }),
+    },
+  );
+  return data.event;
+}
+
+export function getPlazaEventIcsUrl(eventId: string): string {
+  return `/api/plaza/events/${encodeURIComponent(eventId)}/ics`;
+}

@@ -72,6 +72,7 @@ export function AccountPrivacyModal() {
           emailStoreQuestionAnswer: prefs.emailStoreQuestionAnswer,
           emailTopicDigest: prefs.emailTopicDigest,
           emailWeeklyDigest: prefs.emailWeeklyDigest,
+          emailEventReminder: prefs.emailEventReminder,
         });
       })
       .catch(() => {
@@ -139,6 +140,7 @@ export function AccountPrivacyModal() {
         emailStoreQuestionAnswer: saved.emailStoreQuestionAnswer,
         emailTopicDigest: saved.emailTopicDigest,
         emailWeeklyDigest: saved.emailWeeklyDigest,
+        emailEventReminder: saved.emailEventReminder,
       });
       setFeedback('Preferências de e-mail atualizadas.');
     } catch (err: unknown) {
@@ -379,6 +381,11 @@ export function AccountPrivacyModal() {
                   key: 'emailWeeklyDigest',
                   label: 'Resumo semanal',
                   hint: 'Opcional (desligado por padrão): pedidos abertos nos seus temas, lojas novas e próximo encontro.',
+                },
+                {
+                  key: 'emailEventReminder',
+                  label: 'Lembrete de encontros',
+                  hint: 'Aviso 1h antes dos encontros em que você confirmou presença.',
                 },
               ] as const
             ).map((item) => (
