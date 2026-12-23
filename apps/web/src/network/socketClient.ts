@@ -336,6 +336,11 @@ class SaaSTownSocketClient {
       this.handlers?.onTownStoresChanged?.();
     });
 
+    // Plano Comunidade Fase 2: Notificações em tempo real
+    socket.on('notification:new', (payload) => {
+      useSessionStore.getState().pushNotification(payload.notification, payload.unreadCount);
+    });
+
     // Plano Comunidade Fase 0: Moderação e limites de frequência
     socket.on('moderation:kicked', (payload) => {
       this.moderationBlocked = true;

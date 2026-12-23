@@ -37,6 +37,8 @@ export function PlazaRequestsModal({
 }: PlazaRequestsModalProps = {}) {
   const activeModal = useSessionStore((state) => state.activeModal);
   const authUser = useSessionStore((state) => state.authUser);
+  const focusedPlazaRequestId = useSessionStore((state) => state.focusedPlazaRequestId);
+  const setFocusedPlazaRequestId = useSessionStore((state) => state.setFocusedPlazaRequestId);
   const openModal = useSessionStore((state) => state.openModal);
   const closeModal = useSessionStore((state) => state.closeModal);
 
@@ -88,9 +90,26 @@ export function PlazaRequestsModal({
     }
   }, [isVisible, authUser, loadData, initialRequests]);
 
+  const hasFocusedRequest = Boolean(
+    focusedPlazaRequestId && requests.some((req) => req.id === focusedPlazaRequestId),
+  );
+
+  useEffect(() => {
+    if (!isVisible || !focusedPlazaRequestId || !hasFocusedRequest) return;
+    const el = document.getElementById(`plaza-request-${focusedPlazaRequestId}`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [isVisible, focusedPlazaRequestId, hasFocusedRequest]);
+
   if (!isVisible) {
     return null;
   }
+
+  const handleClose = () => {
+    setFocusedPlazaRequestId(null);
+    closeModal();
+  };
 
   const handleCreateRequest = async (event: FormEvent) => {
     event.preventDefault();
@@ -233,7 +252,7 @@ export function PlazaRequestsModal({
           </div>
           <button
             type="button"
-            onClick={closeModal}
+            onClick={handleClose}
             className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
             aria-label="Fechar"
           >
@@ -404,10 +423,16 @@ export function PlazaRequestsModal({
           ) : (
             displayedRequests.map((req) => {
               const isAuthor = Boolean(authUser && authUser.id === req.authorId);
+              const isFocused = focusedPlazaRequestId === req.id;
               return (
                 <article
                   key={req.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950/75 p-4 text-xs"
+                  id={`plaza-request-${req.id}`}
+                  className={`rounded-xl border p-4 text-xs ${
+                    isFocused
+                      ? 'border-amber-400/80 bg-amber-950/20 ring-1 ring-amber-400/40'
+                      : 'border-slate-800 bg-slate-950/75'
+                  }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">

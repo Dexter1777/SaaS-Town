@@ -8,6 +8,7 @@ import {
   ApiError,
   fetchAuthMe,
   fetchFounderStores,
+  fetchNotifications,
   forgotPassword,
   loginAccount,
   registerAccount,
@@ -34,6 +35,7 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
   const intentTag = useSessionStore((state) => state.intentTag);
   const setAuthUser = useSessionStore((state) => state.setAuthUser);
   const setFounderStoresCount = useSessionStore((state) => state.setFounderStoresCount);
+  const setNotificationsState = useSessionStore((state) => state.setNotificationsState);
   const closeModal = useSessionStore((state) => state.closeModal);
 
   const isVisible = standalone || activeModal === 'auth';
@@ -106,8 +108,12 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
     setAuthUser(user);
     socketClient.reconnect();
     try {
-      const stores = await fetchFounderStores();
-      setFounderStoresCount(stores.length);
+      const [stores, notif] = await Promise.all([
+        fetchFounderStores().catch(() => null),
+        fetchNotifications().catch(() => null),
+      ]);
+      if (stores) setFounderStoresCount(stores.length);
+      if (notif) setNotificationsState(notif.notifications, notif.unreadCount);
     } catch {
       // Ignore if offline
     }

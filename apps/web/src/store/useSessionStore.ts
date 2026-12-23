@@ -8,6 +8,7 @@ import {
   type FeatureFlags,
   INTENT_TAG_MAX_LENGTH,
   type ModerationAction,
+  type NotificationItem,
   type PublicStoreDetail,
   type RoomId,
   STREET_1_ID,
@@ -34,7 +35,8 @@ export type ActiveModalKind =
   | 'plaza_requests'
   | 'plaza_events'
   | 'voice_zone'
-  | 'help_finder';
+  | 'help_finder'
+  | 'notifications';
 
 export type AuthModalMode = 'login' | 'register' | 'forgot' | 'verify_email' | 'reset_password';
 
@@ -134,11 +136,14 @@ interface SessionState extends PersistedSession {
   socketConnected: boolean;
   isProfileModalOpen: boolean;
 
-  // Plano Comunidade Fase 0 & 1: Feature flags, moderação & destaque de ajuda
+  // Plano Comunidade Fase 0, 1 & 2: Feature flags, moderação, ajuda & notificações
   features: FeatureFlags;
   moderationNotice: ModerationNotice | null;
   rateLimitToast: string | null;
   highlightedActorKeys: string[];
+  notifications: NotificationItem[];
+  unreadNotificationsCount: number;
+  focusedPlazaRequestId: string | null;
 
   // Phase 2 & 4: Auth, Town State, Expansion, Billboards & Modals
   authUser: AuthUser | null;
@@ -187,6 +192,12 @@ interface SessionState extends PersistedSession {
   setModerationNotice: (notice: ModerationNotice | null) => void;
   setRateLimitToast: (message: string | null) => void;
   setHighlightedActorKeys: (keys: string[]) => void;
+  setNotificationsState: (items: NotificationItem[], unreadCount: number) => void;
+  pushNotification: (notification: NotificationItem, unreadCount: number) => void;
+  markNotificationReadLocal: (id: string, unreadCount?: number) => void;
+  markAllNotificationsReadLocal: () => void;
+  clearNotifications: () => void;
+  setFocusedPlazaRequestId: (id: string | null) => void;
   setActiveStoreSlug: (slug: string | null) => void;
   applyTownState: (state: TownStateResponse) => void;
   upsertTownStore: (store: PublicStoreDetail) => void;
@@ -242,6 +253,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   moderationNotice: null,
   rateLimitToast: null,
   highlightedActorKeys: [],
+  notifications: [],
+  unreadNotificationsCount: 0,
+  focusedPlazaRequestId: null,
 
   authUser: null,
   authLoading: true,
@@ -333,7 +347,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setAuthUser: (user) => {
     const curr = get();
     if (!user) {
-      set({ authUser: null, authLoading: false, founderStoresCount: 0 });
+      set({
+        authUser: null,
+        authLoading: false,
+        founderStoresCount: 0,
+        notifications: [],
+        unreadNotificationsCount: 0,
+      });
       return;
     }
 
@@ -371,6 +391,44 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setModerationNotice: (notice) => set({ moderationNotice: notice }),
   setRateLimitToast: (message) => set({ rateLimitToast: message }),
   setHighlightedActorKeys: (keys) => set({ highlightedActorKeys: Array.from(new Set(keys)) }),
+  setNotificationsState: (items, unreadCount) =>
+    set({
+      notifications: items,
+      unreadNotificationsCount: Math.max(0, unreadCount),
+    }),
+  pushNotification: (notification, unreadCount) =>
+    set((curr) => {
+      const deduped = curr.notifications.filter((n) => n.id !== notification.id);
+      return {
+        notifications: [notification, ...deduped],
+        unreadNotificationsCount: Math.max(0, unreadCount),
+      };
+    }),
+  markNotificationReadLocal: (id, unreadCount) =>
+    set((curr) => {
+      const nowIso = new Date().toISOString();
+      const updated = curr.notifications.map((n) =>
+        n.id === id && !n.readAt ? { ...n, readAt: nowIso } : n,
+      );
+      const computedUnread =
+        unreadCount !== undefined
+          ? Math.max(0, unreadCount)
+          : updated.filter((n) => !n.readAt).length;
+      return {
+        notifications: updated,
+        unreadNotificationsCount: computedUnread,
+      };
+    }),
+  markAllNotificationsReadLocal: () =>
+    set((curr) => {
+      const nowIso = new Date().toISOString();
+      return {
+        notifications: curr.notifications.map((n) => (n.readAt ? n : { ...n, readAt: nowIso })),
+        unreadNotificationsCount: 0,
+      };
+    }),
+  clearNotifications: () => set({ notifications: [], unreadNotificationsCount: 0 }),
+  setFocusedPlazaRequestId: (id) => set({ focusedPlazaRequestId: id }),
   setActiveStoreSlug: (slug) => set({ activeStoreSlug: slug }),
 
   applyTownState: (state) => {

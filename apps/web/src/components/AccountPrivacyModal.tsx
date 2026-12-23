@@ -3,16 +3,20 @@ import {
   COMMUNITY_TOPICS,
   CONSENT_POLICY_VERSION,
   type CommunityTopic,
+  DEFAULT_NOTIFICATION_PREFERENCES,
   MAX_TOPICS_PER_KIND,
+  type NotificationPreferences,
 } from '@saas-town/shared';
 import { useEffect, useState } from 'react';
 import {
   ApiError,
   deleteMyAccount,
   exportMyData,
+  fetchNotificationPreferences,
   fetchTownState,
   fetchUserTopics,
   logoutAccount,
+  updateNotificationPreferences,
   updateUserTopics,
 } from '../network/apiClient.js';
 import { socketClient } from '../network/socketClient.js';
@@ -36,6 +40,10 @@ export function AccountPrivacyModal() {
   const [needTopics, setNeedTopics] = useState<CommunityTopic[]>(authUser?.needTopics ?? []);
   const [helpfulCount, setHelpfulCount] = useState<number>(authUser?.helpfulRepliesCount ?? 0);
   const [savingTopics, setSavingTopics] = useState(false);
+  const [emailPrefs, setEmailPrefs] = useState<Omit<NotificationPreferences, 'updatedAt'>>({
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+  });
+  const [savingPrefs, setSavingPrefs] = useState(false);
 
   useEffect(() => {
     if (activeModal !== 'account' || !authUser) {
@@ -54,6 +62,20 @@ export function AccountPrivacyModal() {
       })
       .catch(() => {
         // Mantém estado local atual
+      });
+
+    fetchNotificationPreferences(controller.signal)
+      .then((prefs) => {
+        setEmailPrefs({
+          emailPlazaReply: prefs.emailPlazaReply,
+          emailStoreQuestion: prefs.emailStoreQuestion,
+          emailStoreQuestionAnswer: prefs.emailStoreQuestionAnswer,
+          emailTopicDigest: prefs.emailTopicDigest,
+          emailWeeklyDigest: prefs.emailWeeklyDigest,
+        });
+      })
+      .catch(() => {
+        // Mantém defaults seguros
       });
 
     return () => {
@@ -100,6 +122,32 @@ export function AccountPrivacyModal() {
       setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível salvar seus temas.');
     } finally {
       setSavingTopics(false);
+    }
+  };
+
+  const handleToggleEmailPref = async (key: keyof Omit<NotificationPreferences, 'updatedAt'>) => {
+    const nextValue = !emailPrefs[key];
+    setEmailPrefs((prev) => ({ ...prev, [key]: nextValue }));
+    setSavingPrefs(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const saved = await updateNotificationPreferences({ [key]: nextValue });
+      setEmailPrefs({
+        emailPlazaReply: saved.emailPlazaReply,
+        emailStoreQuestion: saved.emailStoreQuestion,
+        emailStoreQuestionAnswer: saved.emailStoreQuestionAnswer,
+        emailTopicDigest: saved.emailTopicDigest,
+        emailWeeklyDigest: saved.emailWeeklyDigest,
+      });
+      setFeedback('Preferências de e-mail atualizadas.');
+    } catch (err: unknown) {
+      setEmailPrefs((prev) => ({ ...prev, [key]: !nextValue }));
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Não foi possível salvar preferências de e-mail.',
+      );
+    } finally {
+      setSavingPrefs(false);
     }
   };
 
@@ -300,6 +348,57 @@ export function AccountPrivacyModal() {
                 {savingTopics ? 'Salvando...' : 'Salvar temas'}
               </button>
             </div>
+          </div>
+
+          {/* Seção Fase 2: Notificações por e-mail */}
+          <div className="space-y-2.5 rounded-xl border border-sky-500/35 bg-slate-950/75 p-3 text-xs">
+            <p className="font-semibold text-sky-200">Notificações por e-mail</p>
+            {(
+              [
+                {
+                  key: 'emailPlazaReply',
+                  label: 'Resposta no Mural',
+                  hint: 'Aviso imediato quando responderem seu pedido.',
+                },
+                {
+                  key: 'emailStoreQuestion',
+                  label: 'Pergunta na minha loja',
+                  hint: 'Aviso quando alguém perguntar na sua vitrine.',
+                },
+                {
+                  key: 'emailStoreQuestionAnswer',
+                  label: 'Resposta à minha pergunta',
+                  hint: 'Aviso quando um founder responder sua dúvida.',
+                },
+                {
+                  key: 'emailTopicDigest',
+                  label: 'Novo pedido em tema que ofereço',
+                  hint: 'Agrupado em no máximo 1 e-mail por dia.',
+                },
+                {
+                  key: 'emailWeeklyDigest',
+                  label: 'Resumo semanal',
+                  hint: 'Opcional (desligado por padrão): pedidos abertos nos seus temas, lojas novas e próximo encontro.',
+                },
+              ] as const
+            ).map((item) => (
+              <label
+                key={item.key}
+                className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-slate-800/90 bg-slate-900/70 px-2.5 py-2"
+              >
+                <div className="min-w-0">
+                  <span className="block font-medium text-slate-100">{item.label}</span>
+                  <span className="block text-[10px] leading-snug text-slate-400">{item.hint}</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={emailPrefs[item.key]}
+                  disabled={savingPrefs}
+                  onChange={() => void handleToggleEmailPref(item.key)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-sky-500"
+                />
+              </label>
+            ))}
           </div>
 
           {/* Nota de retenção LGPD */}

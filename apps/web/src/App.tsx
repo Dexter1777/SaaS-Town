@@ -9,6 +9,7 @@ import { FounderDashboardModal } from './components/FounderDashboardModal.js';
 import { GuestEntryModal } from './components/GuestEntryModal.js';
 import { HelpFinderModal } from './components/HelpFinderModal.js';
 import { MinimapPanel } from './components/MinimapPanel.js';
+import { NotificationsModal } from './components/NotificationsModal.js';
 import { OutdoorCardModal } from './components/OutdoorCardModal.js';
 import { PlayerActionMenu } from './components/PlayerActionMenu.js';
 import { PlazaEventsModal } from './components/PlazaEventsModal.js';
@@ -26,6 +27,7 @@ import {
   fetchFounderStores,
   fetchGuestSession,
   fetchHealth,
+  fetchNotifications,
   fetchTownState,
 } from './network/apiClient.js';
 import { socketClient } from './network/socketClient.js';
@@ -33,6 +35,7 @@ import { PrivacyPage } from './pages/PrivacyPage.js';
 import { StorePublicPage } from './pages/StorePublicPage.js';
 import { StoresListPage } from './pages/StoresListPage.js';
 import { TermsPage } from './pages/TermsPage.js';
+import { UnsubscribePage } from './pages/UnsubscribePage.js';
 import { navigate, useAppRoute } from './router.js';
 import { useHudStore } from './store/useHudStore.js';
 import { useSessionStore } from './store/useSessionStore.js';
@@ -54,6 +57,7 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
   const socketConnected = useSessionStore((state) => state.socketConnected);
   const authUser = useSessionStore((state) => state.authUser);
   const founderStoresCount = useSessionStore((state) => state.founderStoresCount);
+  const unreadNotificationsCount = useSessionStore((state) => state.unreadNotificationsCount);
   const moderationNotice = useSessionStore((state) => state.moderationNotice);
   const rateLimitToast = useSessionStore((state) => state.rateLimitToast);
   const openProfileModal = useSessionStore((state) => state.openProfileModal);
@@ -193,6 +197,24 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
 
             <button
               type="button"
+              onClick={() => openModal('notifications')}
+              aria-label={
+                unreadNotificationsCount > 0
+                  ? `Avisos (${unreadNotificationsCount} não lidos)`
+                  : 'Avisos'
+              }
+              className="relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white"
+            >
+              <span>Avisos</span>
+              {unreadNotificationsCount > 0 ? (
+                <span className="rounded-full bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-slate-950">
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
               onClick={() => openModal('plaza_requests')}
               className="hidden rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white sm:inline-flex"
             >
@@ -322,6 +344,7 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       <PlazaRequestsModal />
       <PlazaEventsModal />
       <HelpFinderModal />
+      <NotificationsModal />
       <AuthModal />
       <AccountPrivacyModal />
       <CreateStoreModal />
@@ -391,8 +414,16 @@ export function App() {
       .then(async (user) => {
         useSessionStore.getState().setAuthUser(user);
         if (user) {
-          const stores = await fetchFounderStores(controller.signal).catch(() => []);
+          const [stores, notif] = await Promise.all([
+            fetchFounderStores(controller.signal).catch(() => []),
+            fetchNotifications(undefined, controller.signal).catch(() => null),
+          ]);
           useSessionStore.getState().setFounderStoresCount(stores.length);
+          if (notif) {
+            useSessionStore
+              .getState()
+              .setNotificationsState(notif.notifications, notif.unreadCount);
+          }
         }
       })
       .catch(() => {
@@ -418,6 +449,10 @@ export function App() {
 
   if (route.kind === 'reset_password') {
     return <AuthModal standalone initialMode="reset_password" initialToken={route.token} />;
+  }
+
+  if (route.kind === 'unsubscribe') {
+    return <UnsubscribePage token={route.token} />;
   }
 
   if (route.kind === 'stores') {

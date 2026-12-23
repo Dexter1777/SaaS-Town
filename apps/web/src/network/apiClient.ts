@@ -26,6 +26,8 @@ import {
   type LoginInput,
   type ModerationAction,
   type ModerationSanctionItem,
+  type NotificationItem,
+  type NotificationPreferences,
   type OnlineHelperItem,
   type PlazaEventItem,
   type PlazaRequestItem,
@@ -41,6 +43,7 @@ import {
   type StoreDashboardResponse,
   type StoreInteractionState,
   type TownBlockRecord,
+  type UnsubscribeScope,
   type UpdateStoreInput,
   type UserDataExport,
   type UserStatus,
@@ -705,6 +708,74 @@ export async function fetchOnlineHelpers(
   return apiFetchJson<{ topic: CommunityTopic | null; helpers: OnlineHelperItem[] }>(
     `/api/community/helpers${query}`,
     { signal },
+  );
+}
+
+// --- Plano Comunidade Fase 2: Notificações, Preferências & Cancelamento ---
+
+export async function fetchNotifications(
+  options?: { limit?: number; unreadOnly?: boolean },
+  signal?: AbortSignal,
+): Promise<{ notifications: NotificationItem[]; unreadCount: number }> {
+  const params = new URLSearchParams();
+  if (typeof options?.limit === 'number') {
+    params.set('limit', String(options.limit));
+  }
+  if (options?.unreadOnly) {
+    params.set('unreadOnly', 'true');
+  }
+  const qs = params.toString();
+  const url = qs ? `/api/notifications?${qs}` : '/api/notifications';
+  return apiFetchJson<{ notifications: NotificationItem[]; unreadCount: number }>(url, { signal });
+}
+
+export async function markNotificationRead(
+  id: string,
+): Promise<{ notification: NotificationItem; unreadCount: number }> {
+  return apiFetchJson<{ notification: NotificationItem; unreadCount: number }>(
+    `/api/notifications/${encodeURIComponent(id)}/read`,
+    { method: 'POST' },
+  );
+}
+
+export async function markAllNotificationsRead(): Promise<{ unreadCount: number }> {
+  return apiFetchJson<{ unreadCount: number }>('/api/notifications/read-all', {
+    method: 'POST',
+  });
+}
+
+export async function fetchNotificationPreferences(
+  signal?: AbortSignal,
+): Promise<NotificationPreferences> {
+  const data = await apiFetchJson<
+    { preferences: NotificationPreferences } | NotificationPreferences
+  >('/api/notifications/preferences', { signal });
+  return 'preferences' in data ? data.preferences : data;
+}
+
+export async function updateNotificationPreferences(
+  patch: Partial<Omit<NotificationPreferences, 'updatedAt'>>,
+): Promise<NotificationPreferences> {
+  const data = await apiFetchJson<
+    { preferences: NotificationPreferences } | NotificationPreferences
+  >('/api/notifications/preferences', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return 'preferences' in data ? data.preferences : data;
+}
+
+export async function unsubscribeNotifications(
+  token: string,
+): Promise<{ ok: true; scope: UnsubscribeScope; preferences: NotificationPreferences }> {
+  return apiFetchJson<{ ok: true; scope: UnsubscribeScope; preferences: NotificationPreferences }>(
+    '/api/notifications/unsubscribe',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    },
   );
 }
 

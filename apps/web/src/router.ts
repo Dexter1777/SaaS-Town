@@ -7,7 +7,8 @@ export type AppRoute =
   | { kind: 'privacy' }
   | { kind: 'terms' }
   | { kind: 'verify_email'; token: string | null }
-  | { kind: 'reset_password'; token: string | null };
+  | { kind: 'reset_password'; token: string | null }
+  | { kind: 'unsubscribe'; token: string | null };
 
 const NAVIGATE_EVENT = 'saastown:navigate';
 
@@ -33,6 +34,10 @@ export function parseLocation(pathname: string, search: string): AppRoute {
 
   if (normalizedPath === '/redefinir-senha') {
     return { kind: 'reset_password', token: params.get('token')?.trim() || null };
+  }
+
+  if (normalizedPath === '/cancelar-notificacoes') {
+    return { kind: 'unsubscribe', token: params.get('token')?.trim() || null };
   }
 
   const storeMatch = /^\/loja\/([^/]+)$/.exec(normalizedPath);
