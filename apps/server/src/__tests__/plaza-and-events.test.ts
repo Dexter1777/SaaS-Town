@@ -23,14 +23,16 @@ describe('plaza requests, replies, events, and moderation', () => {
     });
 
     try {
-      // Seed twice -> still exactly 2 seed events (no duplicates)
+      // Seed twice -> still exactly 4 initial seed events (no duplicates)
       await runSeed(ctx.storeRepo, ctx.plazaRepo);
       const eventsRes = await ctx.app.inject({ method: 'GET', url: '/api/plaza/events' });
       expect(eventsRes.statusCode).toBe(200);
       const events = eventsRes.json<{ events: PlazaEventItem[] }>().events;
-      expect(events).toHaveLength(2);
+      expect(events).toHaveLength(4);
       expect(events.some((e) => e.title.includes('Happy Hour'))).toBe(true);
       expect(events.some((e) => e.title.includes('Demo Day'))).toBe(true);
+      expect(events.some((e) => e.format === 'roda_tematica')).toBe(true);
+      expect(events.some((e) => e.format === 'clinica_produto')).toBe(true);
 
       // Seed users
       const alice = await ctx.authRepo.createUser({

@@ -28,6 +28,8 @@ import {
   emailTokens,
   notificationPreferences,
   notifications,
+  plazaEventRsvps,
+  plazaEvents,
   plazaRequestReplies,
   plazaRequests,
   reports,
@@ -552,6 +554,18 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         .where(eq(storeGuestbookEntries.authorId, userId))
         .orderBy(desc(storeGuestbookEntries.createdAt))
         .all();
+      const rsvpRows = db
+        .select({
+          eventId: plazaEventRsvps.eventId,
+          eventTitle: plazaEvents.title,
+          reminderEnabled: plazaEventRsvps.reminderEnabled,
+          createdAt: plazaEventRsvps.createdAt,
+        })
+        .from(plazaEventRsvps)
+        .leftJoin(plazaEvents, eq(plazaEvents.id, plazaEventRsvps.eventId))
+        .where(eq(plazaEventRsvps.userId, userId))
+        .orderBy(desc(plazaEventRsvps.createdAt))
+        .all();
 
       return {
         exportedAt: new Date().toISOString(),
@@ -568,6 +582,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
               emailStoreQuestionAnswer: prefsRow.emailStoreQuestionAnswer,
               emailTopicDigest: prefsRow.emailTopicDigest,
               emailWeeklyDigest: prefsRow.emailWeeklyDigest,
+              emailEventReminder: prefsRow.emailEventReminder,
               updatedAt: prefsRow.updatedAt,
             }
           : {
@@ -579,7 +594,9 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
             ? row.kind
             : 'plaza_reply';
           const referenceType: NotificationItem['referenceType'] =
-            row.referenceType === 'store_question' || row.referenceType === 'store'
+            row.referenceType === 'store_question' ||
+            row.referenceType === 'store' ||
+            row.referenceType === 'plaza_event'
               ? row.referenceType
               : 'plaza_request';
           return {
@@ -648,6 +665,12 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
           isHidden: row.isHidden,
           createdAt: row.createdAt,
         })),
+        eventRsvps: rsvpRows.map((row) => ({
+          eventId: row.eventId,
+          eventTitle: row.eventTitle ?? null,
+          reminderEnabled: row.reminderEnabled,
+          createdAt: row.createdAt,
+        })),
       };
     },
 
@@ -701,6 +724,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         tx.delete(notifications).where(eq(notifications.userId, userId)).run();
         tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, userId)).run();
         tx.delete(emailDispatchLog).where(eq(emailDispatchLog.userId, userId)).run();
+        tx.delete(plazaEventRsvps).where(eq(plazaEventRsvps.userId, userId)).run();
         tx.delete(storeGuestbookEntries).where(eq(storeGuestbookEntries.authorId, userId)).run();
         tx.delete(storeQuestionsLeads).where(eq(storeQuestionsLeads.authorId, userId)).run();
         tx.delete(users).where(eq(users.id, userId)).run();

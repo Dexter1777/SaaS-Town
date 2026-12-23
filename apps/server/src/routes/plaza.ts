@@ -1,7 +1,16 @@
 import {
+  buildEventIcs,
   COMMUNITY_TOPICS,
+  EVENT_DEFAULT_DURATION_MINUTES,
+  EVENT_FORMATS,
+  EVENT_MAX_DURATION_MINUTES,
+  EVENT_MIN_DURATION_MINUTES,
+  EVENT_TIMEZONE,
+  EVENT_VENUE_KINDS,
   FIRST_VISIT_MATCH_LIMIT,
   HELP_REQUEST_KINDS,
+  isSafeHttpUrl,
+  normalizeEventStartsAtIso,
   PLAZA_EVENT_DESC_MAX,
   PLAZA_EVENT_TITLE_MAX,
   PLAZA_REPLY_MAX,
@@ -14,7 +23,8 @@ import type { AuthRepository } from '../db/authRepository.js';
 import type { CommunityRepository } from '../db/communityRepository.js';
 import { PlazaConstraintError, type PlazaRepository } from '../db/plazaRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
-import { getSessionUser, requireAdmin, requireAuth } from '../middleware/auth.js';
+import type { StoreRepository } from '../db/storeRepository.js';
+import { getSessionUser, requireAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../services/rateLimit.js';
 
 const requestsQuerySchema = z.object({
@@ -54,8 +64,25 @@ const createEventSchema = z.object({
   title: z.string().trim().min(3).max(PLAZA_EVENT_TITLE_MAX),
   description: z.string().trim().min(5).max(PLAZA_EVENT_DESC_MAX),
   category: z.string().trim().max(40).nullable().optional(),
+  format: z.enum(EVENT_FORMATS).optional(),
+  topic: z.enum(COMMUNITY_TOPICS).nullable().optional(),
   startsAt: z.string().trim().min(8).max(64),
+  durationMinutes: z
+    .number()
+    .int()
+    .min(EVENT_MIN_DURATION_MINUTES)
+    .max(EVENT_MAX_DURATION_MINUTES)
+    .optional(),
+  timezone: z.string().trim().min(3).max(64).optional(),
   recurrence: z.string().trim().max(80).nullable().optional(),
+  venueKind: z.enum(EVENT_VENUE_KINDS).optional(),
+  venueStoreSlug: z.string().trim().max(80).nullable().optional(),
+  externalUrl: z.string().trim().max(500).nullable().optional(),
+});
+
+const eventRsvpSchema = z.object({
+  attending: z.boolean(),
+  reminderEnabled: z.boolean().optional(),
 });
 
 const idParamsSchema = z.object({
@@ -65,8 +92,10 @@ const idParamsSchema = z.object({
 export interface PlazaRoutesOptions {
   authRepo: AuthRepository;
   plazaRepo: PlazaRepository;
+  storeRepo?: StoreRepository;
   communityRepo?: CommunityRepository;
   safetyRepo?: SafetyRepository;
+  webUrl?: string;
   onHelpfulCountChanged?: (userId: string) => Promise<void> | void;
   onRequestsChanged?: () => void;
   onRequestCreated?: (
@@ -82,8 +111,10 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
   const {
     authRepo,
     plazaRepo,
+    storeRepo,
     communityRepo,
     safetyRepo,
+    webUrl = 'http://localhost:5173',
     onHelpfulCountChanged,
     onRequestsChanged,
     onRequestCreated,
@@ -91,6 +122,9 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
   } = options;
   const writeLimiter = createRateLimiter({ max: 15, windowMs: 60_000 });
   const matchedLimiter = createRateLimiter({ max: 60, windowMs: 60_000 });
+  const eventWriteLimiter = createRateLimiter({ max: 10, windowMs: 60_000 });
+  const rsvpLimiter = createRateLimiter({ max: 30, windowMs: 60_000 });
+  const icsLimiter = createRateLimiter({ max: 60, windowMs: 60_000 });
 
   app.get('/api/plaza/requests/matched', async (request, reply) => {
     const user = await getSessionUser(request, authRepo);
@@ -267,40 +301,158 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
     }
   });
 
-  app.get('/api/plaza/events', async () => {
-    const events = await plazaRepo.listEvents();
+  app.get('/api/plaza/events', async (request) => {
+    const user = await getSessionUser(request, authRepo);
+    const events = await plazaRepo.listEvents(user?.id ?? null);
     return { events };
   });
 
   app.post('/api/plaza/events', async (request, reply) => {
-    const admin = await requireAdmin(request, reply, authRepo);
-    if (!admin) {
+    const user = await requireAuth(request, reply, authRepo);
+    if (!user) {
       return;
+    }
+
+    if (user.role !== 'admin' && !user.isHost) {
+      return reply.code(403).send({
+        error: 'Apenas administradores ou anfitriões podem agendar encontros.',
+      });
+    }
+
+    if (!eventWriteLimiter.check(`event-create:${user.id}`).allowed) {
+      return reply.code(429).send({ error: 'Muitos eventos criados em pouco tempo.' });
     }
 
     const parsed = createEventSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'Dados do evento invalidos.' });
+      return reply.code(400).send({ error: 'Dados do evento inválidos.' });
     }
 
-    const event = await plazaRepo.createEvent(admin.id, parsed.data);
+    const normalizedStartsAt = normalizeEventStartsAtIso(parsed.data.startsAt);
+    if (!normalizedStartsAt) {
+      return reply.code(400).send({ error: 'Data/hora de início inválida.' });
+    }
+
+    const externalUrl = parsed.data.externalUrl?.trim() || null;
+    if (externalUrl && !isSafeHttpUrl(externalUrl)) {
+      return reply.code(400).send({
+        error: 'Link externo inválido. Use uma URL http:// ou https://.',
+      });
+    }
+
+    const venueKind = parsed.data.venueKind ?? 'plaza_mesa_1';
+    let venueStoreSlug: string | null = null;
+    if (venueKind === 'store_office') {
+      const slug = parsed.data.venueStoreSlug?.trim().toLowerCase() ?? '';
+      if (!slug) {
+        return reply.code(400).send({
+          error: 'Selecione a loja aprovada para encontros em escritório.',
+        });
+      }
+      if (storeRepo) {
+        const store = await storeRepo.getPublicStoreBySlug(slug);
+        if (!store) {
+          return reply.code(400).send({ error: 'Loja não encontrada ou ainda não aprovada.' });
+        }
+      }
+      venueStoreSlug = slug;
+    }
+
+    const event = await plazaRepo.createEvent(user.id, {
+      ...parsed.data,
+      startsAt: normalizedStartsAt,
+      durationMinutes: parsed.data.durationMinutes ?? EVENT_DEFAULT_DURATION_MINUTES,
+      timezone: parsed.data.timezone ?? EVENT_TIMEZONE,
+      venueKind,
+      venueStoreSlug,
+      externalUrl,
+    });
     return reply.code(201).send({ event });
   });
 
+  app.post('/api/plaza/events/:id/rsvp', async (request, reply) => {
+    const user = await requireAuth(request, reply, authRepo);
+    if (!user) {
+      return;
+    }
+
+    if (!rsvpLimiter.check(`event-rsvp:${user.id}`).allowed) {
+      return reply.code(429).send({ error: 'Muitas ações seguidas. Aguarde um instante.' });
+    }
+
+    const params = idParamsSchema.safeParse(request.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'ID de evento inválido.' });
+    }
+
+    const parsed = eventRsvpSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Dados de RSVP inválidos.' });
+    }
+
+    const updated = await plazaRepo.setEventRsvp(
+      params.data.id,
+      user.id,
+      parsed.data.attending,
+      parsed.data.reminderEnabled ?? true,
+    );
+    if (!updated) {
+      return reply.code(404).send({ error: 'Evento não encontrado.' });
+    }
+
+    return { event: updated };
+  });
+
+  app.get('/api/plaza/events/:id/ics', async (request, reply) => {
+    if (!icsLimiter.check(`event-ics:${request.ip}`).allowed) {
+      return reply.code(429).send({ error: 'Muitos downloads seguidos. Aguarde um instante.' });
+    }
+
+    const params = idParamsSchema.safeParse(request.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'ID de evento inválido.' });
+    }
+
+    const event = await plazaRepo.findEventById(params.data.id);
+    if (!event) {
+      return reply.code(404).send({ error: 'Evento não encontrado.' });
+    }
+
+    const safeFileId = event.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    const icsContent = buildEventIcs(event, webUrl);
+    reply.header('Content-Type', 'text/calendar; charset=utf-8');
+    reply.header(
+      'Content-Disposition',
+      `attachment; filename="saas-town-evento-${safeFileId || 'encontro'}.ics"`,
+    );
+    return reply.send(icsContent);
+  });
+
   app.delete('/api/plaza/events/:id', async (request, reply) => {
-    const admin = await requireAdmin(request, reply, authRepo);
-    if (!admin) {
+    const user = await requireAuth(request, reply, authRepo);
+    if (!user) {
       return;
     }
 
     const params = idParamsSchema.safeParse(request.params);
     if (!params.success) {
-      return reply.code(400).send({ error: 'ID de evento invalido.' });
+      return reply.code(400).send({ error: 'ID de evento inválido.' });
+    }
+
+    const existing = await plazaRepo.findEventById(params.data.id);
+    if (!existing) {
+      return reply.code(404).send({ error: 'Evento não encontrado.' });
+    }
+
+    if (user.role !== 'admin' && existing.createdBy !== user.id) {
+      return reply.code(403).send({
+        error: 'Apenas administradores ou o criador do encontro podem excluí-lo.',
+      });
     }
 
     const deleted = await plazaRepo.deleteEvent(params.data.id);
     if (!deleted) {
-      return reply.code(404).send({ error: 'Evento nao encontrado.' });
+      return reply.code(404).send({ error: 'Evento não encontrado.' });
     }
     return { ok: true };
   });

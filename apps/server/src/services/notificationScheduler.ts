@@ -1,4 +1,9 @@
-import { COMMUNITY_TOPIC_LABELS } from '@saas-town/shared';
+import {
+  COMMUNITY_TOPIC_LABELS,
+  EVENT_REMINDER_LEAD_MINUTES,
+  formatDateTimeSaoPaulo,
+  type NotificationItem,
+} from '@saas-town/shared';
 import type { AuthRepository } from '../db/authRepository.js';
 import type { CommunityRepository } from '../db/communityRepository.js';
 import type {
@@ -57,6 +62,10 @@ export interface NotificationSchedulerOptions {
   emailService: EmailService;
   webUrl: string;
   intervalMs?: number;
+  emitToUser?: (
+    userId: string,
+    payload: { notification: NotificationItem; unreadCount: number },
+  ) => void;
 }
 
 export interface DigestRunResult {
@@ -70,6 +79,7 @@ export interface NotificationScheduler {
     now?: Date,
     opts?: { ignoreWeekdayCheck?: boolean },
   ) => Promise<DigestRunResult>;
+  runEventReminders: (now?: Date, leadMinutes?: number) => Promise<DigestRunResult>;
   start: () => void;
   stop: () => void;
 }
@@ -86,6 +96,7 @@ export function createNotificationScheduler(
     storeRepo,
     emailService,
     webUrl,
+    emitToUser,
   } = options;
   const baseUrl = webUrl.replace(/\/+$/, '');
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
@@ -273,6 +284,80 @@ export function createNotificationScheduler(
     return { sentCount, skippedCount };
   };
 
+  const runEventReminders = async (
+    now: Date = new Date(),
+    leadMinutes: number = EVENT_REMINDER_LEAD_MINUTES,
+  ): Promise<DigestRunResult> => {
+    const windowStartMs = now.getTime();
+    const windowEndMs = windowStartMs + Math.max(1, leadMinutes) * 60_000;
+    const recipients = await plazaRepo.listUpcomingEventReminders(windowStartMs, windowEndMs);
+
+    let sentCount = 0;
+    let skippedCount = 0;
+
+    for (const entry of recipients) {
+      const idempotencyKey = `event_reminder:${entry.event.id}:${entry.userId}:${entry.event.startsAt}`;
+      const claimed = await notificationRepo.claimEmailDispatch(
+        idempotencyKey,
+        entry.userId,
+        'event_reminder',
+        entry.event.startsAt.slice(0, 10),
+      );
+      if (!claimed) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const whenLabel = `${formatDateTimeSaoPaulo(entry.event.startsAt)} (Horário de Brasília)`;
+      const bodyLines = [
+        `Seu encontro "${entry.event.title}" começa em breve!`,
+        `Quando: ${whenLabel} · ${entry.event.durationMinutes} min`,
+        `Local: ${entry.event.venueLabel}`,
+        entry.event.externalUrl ? `Link externo: ${entry.event.externalUrl}` : '',
+      ].filter(Boolean);
+
+      const notification = await notificationRepo.createNotification({
+        userId: entry.userId,
+        kind: 'event_reminder',
+        title: `Em breve: ${entry.event.title}`,
+        body: `${whenLabel} · ${entry.event.venueLabel}`,
+        referenceType: 'plaza_event',
+        referenceId: entry.event.id,
+        storeSlug: entry.event.venueStoreSlug,
+        topic: entry.event.topic,
+      });
+
+      if (emitToUser) {
+        const unreadCount = await notificationRepo.countUnread(entry.userId);
+        emitToUser(entry.userId, { notification, unreadCount });
+      }
+
+      const prefs = await notificationRepo.getPreferences(entry.userId);
+      if (!prefs.emailEventReminder) {
+        sentCount += 1;
+        continue;
+      }
+
+      try {
+        await emailService.sendCommunityNotificationEmail({
+          to: entry.email,
+          displayName: entry.displayName,
+          subject: `Lembrete: ${entry.event.title} — SaaS Town`,
+          body: bodyLines.join('\n'),
+          ctaUrl: entry.event.externalUrl || `${baseUrl}/`,
+          unsubscribeUrl: notificationService.createUnsubscribeUrl(entry.userId, 'event_reminder'),
+          unsubscribeAllUrl: notificationService.createUnsubscribeUrl(entry.userId, 'all'),
+        });
+        sentCount += 1;
+      } catch {
+        await notificationRepo.releaseEmailDispatch(idempotencyKey);
+        skippedCount += 1;
+      }
+    }
+
+    return { sentCount, skippedCount };
+  };
+
   const start = (): void => {
     if (timer) {
       return;
@@ -281,6 +366,7 @@ export function createNotificationScheduler(
       const now = new Date();
       void runDailyTopicDigest(now);
       void runWeeklyDigest(now);
+      void runEventReminders(now);
     }, intervalMs);
     timer.unref();
   };
@@ -295,6 +381,7 @@ export function createNotificationScheduler(
   return {
     runDailyTopicDigest,
     runWeeklyDigest,
+    runEventReminders,
     start,
     stop,
   };

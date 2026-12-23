@@ -22,6 +22,7 @@ const preferencesPatchSchema = z.object({
   emailStoreQuestionAnswer: z.boolean().optional(),
   emailTopicDigest: z.boolean().optional(),
   emailWeeklyDigest: z.boolean().optional(),
+  emailEventReminder: z.boolean().optional(),
 });
 
 const unsubscribeSchema = z.object({

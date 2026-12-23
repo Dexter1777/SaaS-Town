@@ -4,20 +4,34 @@ import {
   type CreatePlazaEventInput,
   type CreatePlazaReplyInput,
   type CreatePlazaRequestInput,
+  EVENT_DEFAULT_DURATION_MINUTES,
+  EVENT_TIMEZONE,
+  type EventFormat,
+  type EventVenueKind,
   FIRST_VISIT_MATCH_LIMIT,
   type HelpRequestKind,
   type HelpRequestStatus,
   isValidCommunityTopic,
+  isValidEventFormat,
+  isValidEventVenueKind,
   isValidHelpRequestKind,
   type MatchedPlazaRequestsResponse,
   type PlazaEventItem,
   type PlazaRequestItem,
   type PlazaRequestReplyItem,
+  resolveEventVenueLabel,
   type UserRole,
 } from '@saas-town/shared';
 import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type { AppDatabase } from './client.js';
-import { plazaEvents, plazaRequestReplies, plazaRequests, saasStores, users } from './schema.js';
+import {
+  plazaEventRsvps,
+  plazaEvents,
+  plazaRequestReplies,
+  plazaRequests,
+  saasStores,
+  users,
+} from './schema.js';
 
 export interface PlazaRequestFilters {
   category?: string;
@@ -51,6 +65,13 @@ export interface MatchedPlazaRequestsOptions {
   excludedAuthorIds?: Set<string>;
 }
 
+export interface EventReminderRecipient {
+  event: PlazaEventItem;
+  userId: string;
+  email: string;
+  displayName: string;
+}
+
 export interface PlazaRepository {
   listRequests(filters?: PlazaRequestFilters | string): Promise<PlazaRequestItem[]>;
   listMatchedRequests(options?: MatchedPlazaRequestsOptions): Promise<MatchedPlazaRequestsResponse>;
@@ -75,21 +96,54 @@ export interface PlazaRepository {
   ): Promise<PlazaRequestItem>;
   hideRequest(id: string): Promise<boolean>;
   hideReply(id: string): Promise<boolean>;
-  listEvents(): Promise<PlazaEventItem[]>;
+  listEvents(viewerUserId?: string | null): Promise<PlazaEventItem[]>;
+  findEventById(id: string, viewerUserId?: string | null): Promise<PlazaEventItem | null>;
   createEvent(createdBy: string, input: CreatePlazaEventInput): Promise<PlazaEventItem>;
   deleteEvent(id: string): Promise<boolean>;
+  setEventRsvp(
+    eventId: string,
+    userId: string,
+    attending: boolean,
+    reminderEnabled?: boolean,
+  ): Promise<PlazaEventItem | null>;
+  listUpcomingEventReminders(
+    windowStartMs: number,
+    windowEndMs: number,
+  ): Promise<EventReminderRecipient[]>;
   upsertSeedEvents(): Promise<number>;
 }
 
-const SEED_EVENTS: readonly Omit<PlazaEventItem, 'createdAt'>[] = [
+const SEED_EVENTS: readonly {
+  id: string;
+  title: string;
+  description: string;
+  category: string | null;
+  format: EventFormat;
+  topic: CommunityTopic | null;
+  startsAt: string;
+  durationMinutes: number;
+  timezone: string;
+  recurrence: string | null;
+  venueKind: EventVenueKind;
+  venueStoreSlug: string | null;
+  externalUrl: string | null;
+  createdBy: string;
+}[] = [
   {
     id: 'seed-happy-hour-semanal',
     title: 'Happy Hour de Founders — Praça Central',
     description:
       'Encontro aberto na Praça Central para trocar experiências, conhecer novos SaaS e fazer networking nas mesas de voz.',
     category: 'Networking',
+    format: 'encontro_comunidade',
+    topic: null,
     startsAt: '2026-12-24T21:00:00.000Z',
+    durationMinutes: 60,
+    timezone: EVENT_TIMEZONE,
     recurrence: 'Semanal · Quintas 18h',
+    venueKind: 'plaza_mesa_1',
+    venueStoreSlug: null,
+    externalUrl: null,
     createdBy: 'system',
   },
   {
@@ -98,8 +152,52 @@ const SEED_EVENTS: readonly Omit<PlazaEventItem, 'createdAt'>[] = [
     description:
       'Apresentação relâmpago de ferramentas B2B recém-inauguradas na Rua 1, seguida de perguntas ao vivo na praça.',
     category: 'Demo Day',
+    format: 'encontro_comunidade',
+    topic: 'vendas',
     startsAt: '2027-01-08T20:00:00.000Z',
+    durationMinutes: 60,
+    timezone: EVENT_TIMEZONE,
     recurrence: 'Mensal',
+    venueKind: 'plaza_mesa_1',
+    venueStoreSlug: null,
+    externalUrl: null,
+    createdBy: 'system',
+  },
+];
+
+const EXTRA_INITIAL_SEED_EVENTS: typeof SEED_EVENTS = [
+  {
+    id: 'seed-roda-tematica-marketing',
+    title: 'Roda Temática — Marketing Orgânico para SaaS',
+    description:
+      'Conversa prática de 1h sobre aquisição orgânica, conteúdo e posicionamento com quem está construindo no dia a dia.',
+    category: 'Marketing',
+    format: 'roda_tematica',
+    topic: 'marketing',
+    startsAt: '2026-12-29T22:00:00.000Z',
+    durationMinutes: 60,
+    timezone: EVENT_TIMEZONE,
+    recurrence: 'Quinzenal · Terças 19h',
+    venueKind: 'plaza_mesa_2',
+    venueStoreSlug: null,
+    externalUrl: null,
+    createdBy: 'system',
+  },
+  {
+    id: 'seed-clinica-produto-flowcrm',
+    title: 'Clínica de Produto — Revisão de Onboarding (FlowCRM)',
+    description:
+      'Sessão colaborativa no escritório da FlowCRM para revisar fluxos de ativação e trocar feedback direto de produto.',
+    category: 'Produto',
+    format: 'clinica_produto',
+    topic: 'produto',
+    startsAt: '2026-12-30T21:00:00.000Z',
+    durationMinutes: 60,
+    timezone: EVENT_TIMEZONE,
+    recurrence: 'Mensal · Quartas 18h',
+    venueKind: 'store_office',
+    venueStoreSlug: 'flowcrm',
+    externalUrl: null,
     createdBy: 'system',
   },
 ];
@@ -633,47 +731,212 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
       return result.changes > 0;
     },
 
-    async listEvents() {
+    async listEvents(viewerUserId) {
       const rows = db.select().from(plazaEvents).orderBy(asc(plazaEvents.startsAt)).all();
-      return rows.map((row) => ({
-        id: row.id,
-        title: row.title,
-        description: row.description,
-        category: row.category,
-        startsAt: row.startsAt,
-        recurrence: row.recurrence,
-        createdBy: row.createdBy,
-        createdAt: row.createdAt,
-      }));
+      const storeNamesBySlug = new Map<string, string>();
+      for (const store of loadStoreMap().values()) {
+        storeNamesBySlug.set(store.slug, store.name);
+      }
+      const rsvpCountRows = db
+        .select({
+          eventId: plazaEventRsvps.eventId,
+          total: sql<number>`count(*)`,
+        })
+        .from(plazaEventRsvps)
+        .groupBy(plazaEventRsvps.eventId)
+        .all();
+      const countsMap = new Map<string, number>();
+      for (const r of rsvpCountRows) {
+        countsMap.set(r.eventId, Number(r.total));
+      }
+
+      const viewerRsvps = new Map<string, boolean>();
+      if (viewerUserId) {
+        const mine = db
+          .select({
+            eventId: plazaEventRsvps.eventId,
+            reminderEnabled: plazaEventRsvps.reminderEnabled,
+          })
+          .from(plazaEventRsvps)
+          .where(eq(plazaEventRsvps.userId, viewerUserId))
+          .all();
+        for (const r of mine) {
+          viewerRsvps.set(r.eventId, r.reminderEnabled);
+        }
+      }
+
+      return rows.map((row): PlazaEventItem => {
+        const format: EventFormat = isValidEventFormat(row.format)
+          ? row.format
+          : 'encontro_comunidade';
+        const venueKind: EventVenueKind = isValidEventVenueKind(row.venueKind)
+          ? row.venueKind
+          : 'plaza_mesa_1';
+        const storeName = row.venueStoreSlug ? storeNamesBySlug.get(row.venueStoreSlug) : undefined;
+        return {
+          id: row.id,
+          title: row.title,
+          description: row.description,
+          category: row.category,
+          format,
+          topic: row.topic && isValidCommunityTopic(row.topic) ? row.topic : null,
+          startsAt: row.startsAt,
+          durationMinutes: row.durationMinutes || EVENT_DEFAULT_DURATION_MINUTES,
+          timezone: row.timezone || EVENT_TIMEZONE,
+          recurrence: row.recurrence,
+          venueKind,
+          venueStoreSlug: row.venueStoreSlug ?? null,
+          venueLabel: resolveEventVenueLabel(venueKind, storeName ?? row.venueStoreSlug),
+          externalUrl: row.externalUrl ?? null,
+          rsvpCount: countsMap.get(row.id) ?? 0,
+          ...(viewerUserId
+            ? {
+                viewerRsvped: viewerRsvps.has(row.id),
+                viewerReminderEnabled: viewerRsvps.get(row.id) ?? false,
+              }
+            : {}),
+          createdBy: row.createdBy,
+          createdAt: row.createdAt,
+        };
+      });
+    },
+
+    async findEventById(id, viewerUserId) {
+      const list = await this.listEvents(viewerUserId);
+      return list.find((ev) => ev.id === id) ?? null;
     },
 
     async createEvent(createdBy, input) {
       const id = randomUUID();
       const createdAt = new Date().toISOString();
-      const event: PlazaEventItem = {
-        id,
-        title: input.title.trim(),
-        description: input.description.trim(),
-        category: input.category?.trim() || null,
-        startsAt: input.startsAt,
-        recurrence: input.recurrence?.trim() || null,
-        createdBy,
-        createdAt,
-      };
+      const format: EventFormat =
+        input.format && isValidEventFormat(input.format) ? input.format : 'encontro_comunidade';
+      const topic: CommunityTopic | null =
+        input.topic && isValidCommunityTopic(input.topic) ? input.topic : null;
+      const venueKind: EventVenueKind =
+        input.venueKind && isValidEventVenueKind(input.venueKind)
+          ? input.venueKind
+          : 'plaza_mesa_1';
+      const venueStoreSlug =
+        venueKind === 'store_office' && input.venueStoreSlug?.trim()
+          ? input.venueStoreSlug.trim().toLowerCase()
+          : null;
+      const durationMinutes = input.durationMinutes ?? EVENT_DEFAULT_DURATION_MINUTES;
+      const timezone = input.timezone?.trim() || EVENT_TIMEZONE;
+      const externalUrl = input.externalUrl?.trim() || null;
 
-      db.insert(plazaEvents).values(event).run();
-      return event;
+      db.insert(plazaEvents)
+        .values({
+          id,
+          title: input.title.trim(),
+          description: input.description.trim(),
+          category: input.category?.trim() || null,
+          format,
+          topic,
+          startsAt: input.startsAt,
+          durationMinutes,
+          timezone,
+          recurrence: input.recurrence?.trim() || null,
+          venueKind,
+          venueStoreSlug,
+          externalUrl,
+          createdBy,
+          createdAt,
+        })
+        .run();
+
+      const loaded = await this.findEventById(id, createdBy);
+      if (!loaded) {
+        throw new Error('Failed to load created event');
+      }
+      return loaded;
     },
 
     async deleteEvent(id) {
+      db.delete(plazaEventRsvps).where(eq(plazaEventRsvps.eventId, id)).run();
       const result = db.delete(plazaEvents).where(eq(plazaEvents.id, id)).run();
       return result.changes > 0;
     },
 
+    async setEventRsvp(eventId, userId, attending, reminderEnabled = true) {
+      const exists = db
+        .select({ id: plazaEvents.id })
+        .from(plazaEvents)
+        .where(eq(plazaEvents.id, eventId))
+        .get();
+      if (!exists) {
+        return null;
+      }
+
+      if (!attending) {
+        db.delete(plazaEventRsvps)
+          .where(and(eq(plazaEventRsvps.eventId, eventId), eq(plazaEventRsvps.userId, userId)))
+          .run();
+      } else {
+        db.insert(plazaEventRsvps)
+          .values({
+            eventId,
+            userId,
+            reminderEnabled,
+            createdAt: new Date().toISOString(),
+          })
+          .onConflictDoUpdate({
+            target: [plazaEventRsvps.eventId, plazaEventRsvps.userId],
+            set: { reminderEnabled },
+          })
+          .run();
+      }
+
+      return this.findEventById(eventId, userId);
+    },
+
+    async listUpcomingEventReminders(windowStartMs, windowEndMs) {
+      const allEvents = await this.listEvents();
+      const matchingEvents = allEvents.filter((ev) => {
+        const ms = Date.parse(ev.startsAt);
+        return Number.isFinite(ms) && ms >= windowStartMs && ms <= windowEndMs;
+      });
+      if (matchingEvents.length === 0) {
+        return [];
+      }
+
+      const eventMap = new Map(matchingEvents.map((ev) => [ev.id, ev]));
+      const rsvpRows = db
+        .select({
+          eventId: plazaEventRsvps.eventId,
+          userId: users.id,
+          email: users.email,
+          displayName: users.displayName,
+        })
+        .from(plazaEventRsvps)
+        .innerJoin(users, eq(users.id, plazaEventRsvps.userId))
+        .where(and(eq(plazaEventRsvps.reminderEnabled, true), eq(users.status, 'active')))
+        .all();
+
+      const results: EventReminderRecipient[] = [];
+      for (const row of rsvpRows) {
+        const event = eventMap.get(row.eventId);
+        if (!event) {
+          continue;
+        }
+        results.push({
+          event,
+          userId: row.userId,
+          email: row.email,
+          displayName: row.displayName,
+        });
+      }
+      return results;
+    },
+
     async upsertSeedEvents() {
+      const existingCountRow = db.select({ total: sql<number>`count(*)` }).from(plazaEvents).get();
+      const wasEmpty = Number(existingCountRow?.total ?? 0) === 0;
       const now = new Date().toISOString();
+      const seedsToUpsert = wasEmpty ? [...SEED_EVENTS, ...EXTRA_INITIAL_SEED_EVENTS] : SEED_EVENTS;
+
       db.transaction((tx) => {
-        for (const seed of SEED_EVENTS) {
+        for (const seed of seedsToUpsert) {
           tx.insert(plazaEvents)
             .values({
               ...seed,
@@ -685,14 +948,21 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
                 title: seed.title,
                 description: seed.description,
                 category: seed.category,
+                format: seed.format,
+                topic: seed.topic,
                 startsAt: seed.startsAt,
+                durationMinutes: seed.durationMinutes,
+                timezone: seed.timezone,
                 recurrence: seed.recurrence,
+                venueKind: seed.venueKind,
+                venueStoreSlug: seed.venueStoreSlug,
+                externalUrl: seed.externalUrl,
               },
             })
             .run();
         }
       });
-      return SEED_EVENTS.length;
+      return seedsToUpsert.length;
     },
   };
 }

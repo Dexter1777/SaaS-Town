@@ -259,6 +259,7 @@ export const notificationPreferences = sqliteTable('notification_preferences', {
     .default(true),
   emailTopicDigest: integer('email_topic_digest', { mode: 'boolean' }).notNull().default(true),
   emailWeeklyDigest: integer('email_weekly_digest', { mode: 'boolean' }).notNull().default(false),
+  emailEventReminder: integer('email_event_reminder', { mode: 'boolean' }).notNull().default(true),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
@@ -294,11 +295,32 @@ export const plazaEvents = sqliteTable('plaza_events', {
   title: text('title').notNull(),
   description: text('description').notNull(),
   category: text('category'),
+  format: text('format').notNull().default('encontro_comunidade'),
+  topic: text('topic'),
   startsAt: text('starts_at').notNull(),
+  durationMinutes: integer('duration_minutes').notNull().default(60),
+  timezone: text('timezone').notNull().default('America/Sao_Paulo'),
   recurrence: text('recurrence'),
+  venueKind: text('venue_kind').notNull().default('plaza_mesa_1'),
+  venueStoreSlug: text('venue_store_slug'),
+  externalUrl: text('external_url'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const plazaEventRsvps = sqliteTable(
+  'plaza_event_rsvps',
+  {
+    eventId: text('event_id').notNull(),
+    userId: text('user_id').notNull(),
+    reminderEnabled: integer('reminder_enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.userId] }),
+    index('idx_plaza_event_rsvps_user').on(table.userId),
+  ],
+);
 
 export const townBlocks = sqliteTable(
   'town_blocks',
@@ -514,11 +536,29 @@ export const CREATE_PHASE3_TABLES_SQL = `
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     category TEXT,
+    format TEXT NOT NULL DEFAULT 'encontro_comunidade',
+    topic TEXT,
     starts_at TEXT NOT NULL,
+    duration_minutes INTEGER NOT NULL DEFAULT 60,
+    timezone TEXT NOT NULL DEFAULT 'America/Sao_Paulo',
     recurrence TEXT,
+    venue_kind TEXT NOT NULL DEFAULT 'plaza_mesa_1',
+    venue_store_slug TEXT,
+    external_url TEXT,
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS plaza_event_rsvps (
+    event_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    reminder_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (event_id, user_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_plaza_event_rsvps_user
+  ON plaza_event_rsvps(user_id);
 `;
 
 export const CREATE_USER_TOPICS_TABLE_SQL = `
@@ -572,6 +612,7 @@ export const CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL = `
     email_store_question_answer INTEGER NOT NULL DEFAULT 1,
     email_topic_digest INTEGER NOT NULL DEFAULT 1,
     email_weekly_digest INTEGER NOT NULL DEFAULT 0,
+    email_event_reminder INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 

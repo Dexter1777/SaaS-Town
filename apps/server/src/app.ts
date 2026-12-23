@@ -294,6 +294,11 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     storeRepo,
     emailService,
     webUrl,
+    emitToUser: realtime
+      ? (userId, payload) => {
+          realtime.emitNotificationToUser(userId, payload);
+        }
+      : undefined,
   });
 
   await billboardService.rotate();
@@ -393,8 +398,10 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   registerPlazaRoutes(app, {
     authRepo,
     plazaRepo,
+    storeRepo,
     communityRepo,
     safetyRepo,
+    webUrl,
     onHelpfulCountChanged: realtime
       ? (userId) => realtime.refreshUserCommunityProfile(userId)
       : undefined,

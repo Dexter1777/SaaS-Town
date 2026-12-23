@@ -120,6 +120,48 @@ function ensurePlazaColumns(sqlite: Database.Database): void {
   if (!existingReply.has('marked_helpful_at')) {
     sqlite.exec('ALTER TABLE plaza_request_replies ADD COLUMN marked_helpful_at TEXT;');
   }
+
+  const eventColumns = sqlite.pragma('table_info(plaza_events)') as TableColumnInfo[];
+  const existingEvents = new Set(eventColumns.map((col) => col.name));
+  if (!existingEvents.has('format')) {
+    sqlite.exec(
+      "ALTER TABLE plaza_events ADD COLUMN format TEXT NOT NULL DEFAULT 'encontro_comunidade';",
+    );
+  }
+  if (!existingEvents.has('topic')) {
+    sqlite.exec('ALTER TABLE plaza_events ADD COLUMN topic TEXT;');
+  }
+  if (!existingEvents.has('duration_minutes')) {
+    sqlite.exec(
+      'ALTER TABLE plaza_events ADD COLUMN duration_minutes INTEGER NOT NULL DEFAULT 60;',
+    );
+  }
+  if (!existingEvents.has('timezone')) {
+    sqlite.exec(
+      "ALTER TABLE plaza_events ADD COLUMN timezone TEXT NOT NULL DEFAULT 'America/Sao_Paulo';",
+    );
+  }
+  if (!existingEvents.has('venue_kind')) {
+    sqlite.exec(
+      "ALTER TABLE plaza_events ADD COLUMN venue_kind TEXT NOT NULL DEFAULT 'plaza_mesa_1';",
+    );
+  }
+  if (!existingEvents.has('venue_store_slug')) {
+    sqlite.exec('ALTER TABLE plaza_events ADD COLUMN venue_store_slug TEXT;');
+  }
+  if (!existingEvents.has('external_url')) {
+    sqlite.exec('ALTER TABLE plaza_events ADD COLUMN external_url TEXT;');
+  }
+}
+
+function ensureNotificationPreferencesColumns(sqlite: Database.Database): void {
+  const columns = sqlite.pragma('table_info(notification_preferences)') as TableColumnInfo[];
+  const existing = new Set(columns.map((col) => col.name));
+  if (!existing.has('email_event_reminder')) {
+    sqlite.exec(
+      'ALTER TABLE notification_preferences ADD COLUMN email_event_reminder INTEGER NOT NULL DEFAULT 1;',
+    );
+  }
 }
 
 function ensureUsersColumns(sqlite: Database.Database): void {
@@ -174,6 +216,7 @@ export function createDatabase(
   ensureReportsColumns(sqlite);
   sqlite.exec(CREATE_MODERATION_SANCTIONS_TABLE_SQL);
   sqlite.exec(CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL);
+  ensureNotificationPreferencesColumns(sqlite);
   sqlite.exec(CREATE_PHASE3_LIVING_CITY_TABLES_SQL);
 
   const db = drizzle(sqlite, { schema });

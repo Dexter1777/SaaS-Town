@@ -42,6 +42,7 @@ export interface NotificationPreferencePatch {
   emailStoreQuestionAnswer?: boolean;
   emailTopicDigest?: boolean;
   emailWeeklyDigest?: boolean;
+  emailEventReminder?: boolean;
 }
 
 export interface PendingTopicNotificationRow extends NotificationItem {
@@ -87,7 +88,9 @@ export interface NotificationRepository {
 function toNotificationItem(row: typeof notifications.$inferSelect): NotificationItem {
   const kind: NotificationKind = isValidNotificationKind(row.kind) ? row.kind : 'plaza_reply';
   const referenceType: NotificationItem['referenceType'] =
-    row.referenceType === 'store_question' || row.referenceType === 'store'
+    row.referenceType === 'store_question' ||
+    row.referenceType === 'store' ||
+    row.referenceType === 'plaza_event'
       ? row.referenceType
       : 'plaza_request';
   return {
@@ -119,6 +122,7 @@ function toPreferences(
     emailStoreQuestionAnswer: row.emailStoreQuestionAnswer,
     emailTopicDigest: row.emailTopicDigest,
     emailWeeklyDigest: row.emailWeeklyDigest,
+    emailEventReminder: row.emailEventReminder,
     updatedAt: row.updatedAt,
   };
 }
@@ -146,6 +150,7 @@ export function createSqliteNotificationRepository(db: AppDatabase): Notificatio
       emailStoreQuestionAnswer: patch.emailStoreQuestionAnswer ?? current.emailStoreQuestionAnswer,
       emailTopicDigest: patch.emailTopicDigest ?? current.emailTopicDigest,
       emailWeeklyDigest: patch.emailWeeklyDigest ?? current.emailWeeklyDigest,
+      emailEventReminder: patch.emailEventReminder ?? current.emailEventReminder,
       updatedAt,
     };
 
@@ -159,6 +164,7 @@ export function createSqliteNotificationRepository(db: AppDatabase): Notificatio
           emailStoreQuestionAnswer: next.emailStoreQuestionAnswer,
           emailTopicDigest: next.emailTopicDigest,
           emailWeeklyDigest: next.emailWeeklyDigest,
+          emailEventReminder: next.emailEventReminder,
           updatedAt: next.updatedAt,
         },
       })
@@ -170,6 +176,7 @@ export function createSqliteNotificationRepository(db: AppDatabase): Notificatio
       emailStoreQuestionAnswer: next.emailStoreQuestionAnswer,
       emailTopicDigest: next.emailTopicDigest,
       emailWeeklyDigest: next.emailWeeklyDigest,
+      emailEventReminder: next.emailEventReminder,
       updatedAt: next.updatedAt,
     };
   };
@@ -281,6 +288,8 @@ export function createSqliteNotificationRepository(db: AppDatabase): Notificatio
           return upsertPreferencesSync(userId, { emailTopicDigest: false });
         case 'weekly_digest':
           return upsertPreferencesSync(userId, { emailWeeklyDigest: false });
+        case 'event_reminder':
+          return upsertPreferencesSync(userId, { emailEventReminder: false });
         case 'all':
           return upsertPreferencesSync(userId, {
             emailPlazaReply: false,
@@ -288,6 +297,7 @@ export function createSqliteNotificationRepository(db: AppDatabase): Notificatio
             emailStoreQuestionAnswer: false,
             emailTopicDigest: false,
             emailWeeklyDigest: false,
+            emailEventReminder: false,
           });
       }
     },
