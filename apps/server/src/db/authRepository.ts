@@ -34,6 +34,7 @@ import {
   saasStores,
   sessions,
   storeFavorites,
+  storeGuestbookEntries,
   storeQuestionsLeads,
   storeRecommendations,
   userBlocks,
@@ -51,6 +52,7 @@ export interface InternalUserRecord {
   displayName: string;
   role: UserRole;
   status: UserStatus;
+  isHost: boolean;
   maxStoresLimit: number;
   skin: AvatarSkinId;
   intentTag: string;
@@ -107,7 +109,7 @@ export interface AuthRepository {
   listAdminUsers(): Promise<AdminUserSummary[]>;
   updateAdminUser(
     userId: string,
-    patch: { status?: UserStatus; maxStoresLimit?: number },
+    patch: { status?: UserStatus; maxStoresLimit?: number; isHost?: boolean },
   ): Promise<AdminUserSummary | null>;
   exportUserData(
     userId: string,
@@ -133,6 +135,7 @@ export function toAuthUser(
     displayName: row.displayName,
     role: row.role,
     status: row.status,
+    isHost: row.isHost,
     skin: row.skin,
     intentTag: row.intentTag,
     createdAt: row.createdAt,
@@ -155,6 +158,7 @@ function mapUserRow(row: typeof users.$inferSelect): InternalUserRecord {
     displayName: row.displayName,
     role: (row.role === 'admin' ? 'admin' : 'member') as UserRole,
     status: (row.status === 'suspended' ? 'suspended' : 'active') as UserStatus,
+    isHost: Boolean(row.isHost),
     maxStoresLimit: row.maxStoresLimit,
     skin: row.skin as AvatarSkinId,
     intentTag: row.intentTag,
@@ -415,6 +419,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         role: (row.role === 'admin' ? 'admin' : 'member') as UserRole,
         status: (row.status === 'suspended' ? 'suspended' : 'active') as UserStatus,
         emailVerified: Boolean(row.emailVerifiedAt),
+        isHost: Boolean(row.isHost),
         storeCount: countsByOwner.get(row.id) ?? 0,
         createdAt: row.createdAt,
       }));
@@ -432,6 +437,9 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
       }
       if (patch.maxStoresLimit !== undefined) {
         updateValues.maxStoresLimit = patch.maxStoresLimit;
+      }
+      if (patch.isHost !== undefined) {
+        updateValues.isHost = patch.isHost;
       }
 
       if (Object.keys(updateValues).length > 0) {
@@ -460,6 +468,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         role: (updated.role === 'admin' ? 'admin' : 'member') as UserRole,
         status: (updated.status === 'suspended' ? 'suspended' : 'active') as UserStatus,
         emailVerified: Boolean(updated.emailVerifiedAt),
+        isHost: Boolean(updated.isHost),
         storeCount: Number(countRow?.total ?? 0),
         createdAt: updated.createdAt,
       };
@@ -536,6 +545,12 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         .from(notifications)
         .where(eq(notifications.userId, userId))
         .orderBy(desc(notifications.createdAt))
+        .all();
+      const guestbookRows = db
+        .select()
+        .from(storeGuestbookEntries)
+        .where(eq(storeGuestbookEntries.authorId, userId))
+        .orderBy(desc(storeGuestbookEntries.createdAt))
         .all();
 
       return {
@@ -626,6 +641,13 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
             | 'dismissed',
           createdAt: row.createdAt,
         })),
+        guestbookEntries: guestbookRows.map((row) => ({
+          id: row.id,
+          storeId: String(row.storeId),
+          message: row.message,
+          isHidden: row.isHidden,
+          createdAt: row.createdAt,
+        })),
       };
     },
 
@@ -679,6 +701,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         tx.delete(notifications).where(eq(notifications.userId, userId)).run();
         tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, userId)).run();
         tx.delete(emailDispatchLog).where(eq(emailDispatchLog.userId, userId)).run();
+        tx.delete(storeGuestbookEntries).where(eq(storeGuestbookEntries.authorId, userId)).run();
         tx.delete(storeQuestionsLeads).where(eq(storeQuestionsLeads.authorId, userId)).run();
         tx.delete(users).where(eq(users.id, userId)).run();
       });

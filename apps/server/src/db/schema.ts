@@ -59,6 +59,7 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   role: text('role').notNull().default('member'),
   status: text('status').notNull().default('active'),
+  isHost: integer('is_host', { mode: 'boolean' }).notNull().default(false),
   maxStoresLimit: integer('max_stores_limit').notNull().default(2),
   skin: text('skin').notNull().default('indigo'),
   intentTag: text('intent_tag').notNull().default('Visitante'),
@@ -275,6 +276,19 @@ export const emailDispatchLog = sqliteTable(
   ],
 );
 
+export const storeGuestbookEntries = sqliteTable(
+  'store_guestbook_entries',
+  {
+    id: text('id').primaryKey(),
+    storeId: integer('store_id').notNull(),
+    authorId: text('author_id').notNull(),
+    message: text('message').notNull(),
+    isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_guestbook_store_created').on(table.storeId, table.createdAt)],
+);
+
 export const plazaEvents = sqliteTable('plaza_events', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
@@ -349,6 +363,7 @@ export const CREATE_PHASE2_TABLES_SQL = `
     display_name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'member',
     status TEXT NOT NULL DEFAULT 'active',
+    is_host INTEGER NOT NULL DEFAULT 0,
     max_stores_limit INTEGER NOT NULL DEFAULT 2,
     skin TEXT NOT NULL DEFAULT 'indigo',
     intent_tag TEXT NOT NULL DEFAULT 'Visitante',
@@ -570,4 +585,18 @@ export const CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_email_dispatch_user_job_period
   ON email_dispatch_log(user_id, job_kind, period_key);
+`;
+
+export const CREATE_PHASE3_LIVING_CITY_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS store_guestbook_entries (
+    id TEXT PRIMARY KEY,
+    store_id INTEGER NOT NULL,
+    author_id TEXT NOT NULL,
+    message TEXT NOT NULL,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_guestbook_store_created
+  ON store_guestbook_entries(store_id, created_at DESC);
 `;

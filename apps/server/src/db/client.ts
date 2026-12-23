@@ -8,6 +8,7 @@ import {
   CREATE_MODERATION_SANCTIONS_TABLE_SQL,
   CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL,
   CREATE_PHASE2_TABLES_SQL,
+  CREATE_PHASE3_LIVING_CITY_TABLES_SQL,
   CREATE_PHASE3_TABLES_SQL,
   CREATE_PHASE4_TABLES_SQL,
   CREATE_REPORTS_TABLE_SQL,
@@ -121,6 +122,15 @@ function ensurePlazaColumns(sqlite: Database.Database): void {
   }
 }
 
+function ensureUsersColumns(sqlite: Database.Database): void {
+  const columns = sqlite.pragma('table_info(users)') as TableColumnInfo[];
+  const existing = new Set(columns.map((col) => col.name));
+
+  if (!existing.has('is_host')) {
+    sqlite.exec('ALTER TABLE users ADD COLUMN is_host INTEGER NOT NULL DEFAULT 0;');
+  }
+}
+
 function ensureReportsColumns(sqlite: Database.Database): void {
   const columns = sqlite.pragma('table_info(reports)') as TableColumnInfo[];
   const existing = new Set(columns.map((col) => col.name));
@@ -154,6 +164,7 @@ export function createDatabase(
   ensureSaasStoresColumns(sqlite);
   sqlite.exec(CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL);
   sqlite.exec(CREATE_PHASE2_TABLES_SQL);
+  ensureUsersColumns(sqlite);
   sqlite.exec(CREATE_PHASE3_TABLES_SQL);
   ensurePlazaColumns(sqlite);
   sqlite.exec(CREATE_USER_TOPICS_TABLE_SQL);
@@ -163,6 +174,7 @@ export function createDatabase(
   ensureReportsColumns(sqlite);
   sqlite.exec(CREATE_MODERATION_SANCTIONS_TABLE_SQL);
   sqlite.exec(CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL);
+  sqlite.exec(CREATE_PHASE3_LIVING_CITY_TABLES_SQL);
 
   const db = drizzle(sqlite, { schema });
 

@@ -20,6 +20,7 @@ const reportBodySchema = z.object({
     'question',
     'plaza_request',
     'plaza_reply',
+    'guestbook_entry',
   ]),
   targetId: z.string().trim().min(1).max(200),
   targetActorKey: z.string().trim().min(1).max(128).optional(),

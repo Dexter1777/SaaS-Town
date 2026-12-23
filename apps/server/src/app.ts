@@ -27,6 +27,10 @@ import {
   createSqliteCommunityRepository,
 } from './db/communityRepository.js';
 import {
+  createSqliteGuestbookRepository,
+  type GuestbookRepository,
+} from './db/guestbookRepository.js';
+import {
   createSqliteInteractionRepository,
   type InteractionRepository,
 } from './db/interactionRepository.js';
@@ -45,6 +49,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerBadgeRoutes } from './routes/badge.js';
 import { registerCommunityRoutes } from './routes/community.js';
 import { registerFounderRoutes } from './routes/founder.js';
+import { registerGuestbookRoutes } from './routes/guestbook.js';
 import { registerInteractionsRoutes } from './routes/interactions.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
@@ -89,6 +94,7 @@ export interface BuildAppOptions {
   plazaRepo?: PlazaRepository;
   communityRepo?: CommunityRepository;
   notificationRepo?: NotificationRepository;
+  guestbookRepo?: GuestbookRepository;
   emailService?: EmailService;
   databasePath?: string;
   uploadsDir?: string;
@@ -114,6 +120,7 @@ export interface BuiltAppContext {
   plazaRepo: PlazaRepository;
   communityRepo: CommunityRepository;
   notificationRepo: NotificationRepository;
+  guestbookRepo: GuestbookRepository;
   notificationService: NotificationService;
   notificationScheduler: NotificationScheduler;
   emailService: EmailService;
@@ -198,6 +205,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   let plazaRepo: PlazaRepository;
   let communityRepo: CommunityRepository;
   let notificationRepo: NotificationRepository;
+  let guestbookRepo: GuestbookRepository;
   let closeDb: (() => void) | null = null;
 
   if (
@@ -207,7 +215,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     options.interactionRepo &&
     options.plazaRepo &&
     options.communityRepo &&
-    options.notificationRepo
+    options.notificationRepo &&
+    options.guestbookRepo
   ) {
     storeRepo = options.storeRepo;
     safetyRepo = options.safetyRepo;
@@ -216,6 +225,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     plazaRepo = options.plazaRepo;
     communityRepo = options.communityRepo;
     notificationRepo = options.notificationRepo;
+    guestbookRepo = options.guestbookRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
@@ -226,6 +236,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     plazaRepo = options.plazaRepo ?? createSqlitePlazaRepository(dbClient.db);
     communityRepo = options.communityRepo ?? createSqliteCommunityRepository(dbClient.db);
     notificationRepo = options.notificationRepo ?? createSqliteNotificationRepository(dbClient.db);
+    guestbookRepo = options.guestbookRepo ?? createSqliteGuestbookRepository(dbClient.db);
     closeDb = dbClient.close;
   }
 
@@ -362,10 +373,14 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     safetyRepo,
     interactionRepo,
     plazaRepo,
+    guestbookRepo,
     emailService,
     getActorIpHash: realtime ? (actorKey) => realtime.getActorIpHash(actorKey) : undefined,
     onModerateActor: realtime
       ? (actorKey, payload) => realtime.kickActorSockets(actorKey, payload)
+      : undefined,
+    onUserProfileUpdated: realtime
+      ? (userId) => realtime.refreshUserCommunityProfile(userId)
       : undefined,
     onStoreCreated: realtime ? (store) => realtime.emitStoreCreated(store) : undefined,
     onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
@@ -378,6 +393,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   registerPlazaRoutes(app, {
     authRepo,
     plazaRepo,
+    communityRepo,
+    safetyRepo,
     onHelpfulCountChanged: realtime
       ? (userId) => realtime.refreshUserCommunityProfile(userId)
       : undefined,
@@ -387,6 +404,12 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     onRequestCreated: (req) => notificationService.notifyTopicNewRequest({ request: req }),
     onReplyCreated: ({ request, reply }) =>
       notificationService.notifyPlazaReply({ request, reply }),
+  });
+  registerGuestbookRoutes(app, {
+    authRepo,
+    storeRepo,
+    guestbookRepo,
+    safetyRepo,
   });
   registerNotificationRoutes(app, {
     authRepo,
@@ -469,6 +492,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     plazaRepo,
     communityRepo,
     notificationRepo,
+    guestbookRepo,
     notificationService,
     notificationScheduler,
     emailService,

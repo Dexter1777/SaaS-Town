@@ -7,6 +7,7 @@ import type {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthRepository } from '../db/authRepository.js';
+import type { GuestbookRepository } from '../db/guestbookRepository.js';
 import type { InteractionRepository } from '../db/interactionRepository.js';
 import type { PlazaRepository } from '../db/plazaRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
@@ -56,6 +57,7 @@ const adminModerateSchema = z
 const adminUserUpdateSchema = z.object({
   status: z.enum(['active', 'suspended']).optional(),
   maxStoresLimit: z.number().int().min(0).max(20).optional(),
+  isHost: z.boolean().optional(),
   reason: z.string().trim().max(500).optional(),
   durationMinutes: z
     .number()
@@ -71,9 +73,11 @@ export interface AdminRoutesOptions {
   safetyRepo: SafetyRepository;
   interactionRepo: InteractionRepository;
   plazaRepo?: PlazaRepository;
+  guestbookRepo?: GuestbookRepository;
   emailService?: EmailService;
   getActorIpHash?: (actorKey: string) => string | null;
   onModerateActor?: (actorKey: string, payload: ModerationKickedPayload) => number;
+  onUserProfileUpdated?: (userId: string) => Promise<void> | void;
   onStoreCreated?: (store: PublicStoreDetail) => void;
   onStoreUpdated?: (store: PublicStoreDetail) => void;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
@@ -95,9 +99,11 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     safetyRepo,
     interactionRepo,
     plazaRepo,
+    guestbookRepo,
     emailService,
     getActorIpHash,
     onModerateActor,
+    onUserProfileUpdated,
     onStoreCreated,
     onStoreUpdated,
     onStoreRemoved,
@@ -308,6 +314,8 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
         await plazaRepo?.hideRequest(report.targetId);
       } else if (report.targetType === 'plaza_reply') {
         await plazaRepo?.hideReply(report.targetId);
+      } else if (report.targetType === 'guestbook_entry') {
+        await guestbookRepo?.setEntryHidden(report.targetId, true);
       } else {
         await interactionRepo.answerOrModerateItem(report.targetId, { isHidden: true });
       }
@@ -399,9 +407,14 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     const user = await authRepo.updateAdminUser(params.data.id, {
       status: parsed.data.status,
       maxStoresLimit: parsed.data.maxStoresLimit,
+      isHost: parsed.data.isHost,
     });
     if (!user) {
       return reply.code(404).send({ error: 'Usuario nao encontrado.' });
+    }
+
+    if (parsed.data.isHost !== undefined) {
+      await onUserProfileUpdated?.(user.id);
     }
 
     if (parsed.data.status === 'suspended') {

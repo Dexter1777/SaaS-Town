@@ -16,6 +16,9 @@ import {
   DEFAULT_FEATURE_FLAGS,
   type Direction,
   type DistrictId,
+  EMOTE_RATE_LIMIT_MAX,
+  EMOTE_RATE_LIMIT_WINDOW_MS,
+  type EmoteKind,
   type FeatureFlags,
   GUEST_COOKIE_NAME,
   getActiveColliders,
@@ -24,11 +27,13 @@ import {
   getRoomCollisionContext,
   getStoreInteriorLayout,
   INTENT_TAG_MAX_LENGTH,
+  isValidEmoteKind,
   type ModerationKickedPayload,
   type NotificationItem,
   type OfficePresencePayload,
   PLAYER_HITBOX,
   PLAYER_MAX_SPEED_PX_PER_SEC,
+  type PlayerEmotePayload,
   type PlayerEnterStorePayload,
   type PlayerJoinAck,
   type PlayerJoinPayload,
@@ -194,6 +199,7 @@ export interface RealtimeHandlersOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   communityRepo?: CommunityRepository;
+  authRepo?: AuthRepository;
   transport: RealtimeTransport;
   features?: FeatureFlags;
   initialUnlockedBlocks?: TownBlockRecord[];
@@ -237,16 +243,21 @@ export interface RealtimeHandlers {
     payload: PlayerTeleportDistrictPayload,
   ) => Promise<PlayerTeleportAck>;
   handleChatSend: (socketId: string, payload: ChatSendPayload) => Promise<ChatSendAck>;
+  handleEmote: (
+    socketId: string,
+    payload: { emote: EmoteKind; toggleOff?: boolean },
+  ) => Promise<SocketActionAck>;
   handleDisconnect: (socketId: string) => void;
 }
 
 export function createRealtimeHandlers(options: RealtimeHandlersOptions): RealtimeHandlers {
-  const { storeRepo, safetyRepo, communityRepo, transport } = options;
+  const { storeRepo, safetyRepo, communityRepo, authRepo, transport } = options;
   const now = options.now ?? (() => Date.now());
   const registry = new PlayerRegistry();
   const chatService = new ChatService();
   const lastTeleportAtByActor = new Map<string, number>();
   const lastProfileUpdateAtByActor = new Map<string, number>();
+  const emoteTimestampsByActor = new Map<string, number[]>();
   const voiceManager = createVoiceManager({
     registry,
     storeRepo,
@@ -522,6 +533,8 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         offerTopics,
         needTopics,
         helpfulRepliesCount,
+        isHost: Boolean(authUser?.isHost),
+        activeEmote: null,
       });
 
       await transport.joinRoom(socketId, targetRoom);
@@ -634,6 +647,16 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     }
 
     registry.move(socketId, resolved, direction, isMoving, timestampMs);
+    if (moveDist > 2 && record.activeEmote === 'sit') {
+      record.activeEmote = null;
+      void broadcastEmote(record, {
+        actorKey: record.actorKey,
+        roomId: record.roomId,
+        emote: 'sit',
+        active: false,
+        timestamp: new Date(timestampMs).toISOString(),
+      });
+    }
     voiceManager.handlePlayerMoved(record);
     void updateOfficePresence(record);
 
@@ -1012,6 +1035,72 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     return result;
   };
 
+  const broadcastEmote = async (
+    sender: PlayerRecord,
+    payload: PlayerEmotePayload,
+  ): Promise<void> => {
+    const roomPlayers = registry.listByRoom(sender.roomId);
+    for (const candidate of roomPlayers) {
+      if (candidate.actorKey === sender.actorKey) {
+        transport.emitToSocket(candidate.socketId, 'player:emote', payload);
+        continue;
+      }
+      const blocked = await safetyRepo.isBlockedBetween(sender.actorKey, candidate.actorKey);
+      if (!blocked) {
+        transport.emitToSocket(candidate.socketId, 'player:emote', payload);
+      }
+    }
+  };
+
+  const handleEmote = async (
+    socketId: string,
+    payload: { emote: EmoteKind; toggleOff?: boolean },
+  ): Promise<SocketActionAck> => {
+    const record = registry.getBySocket(socketId);
+    if (!record) {
+      return { ok: false, error: 'Entre na cidade antes de usar emotes.' };
+    }
+
+    if (!payload || typeof payload.emote !== 'string' || !isValidEmoteKind(payload.emote)) {
+      return { ok: false, error: 'Emote inválido.' };
+    }
+
+    const currentMs = now();
+    const recent = (emoteTimestampsByActor.get(record.actorKey) ?? []).filter(
+      (ts) => currentMs - ts < EMOTE_RATE_LIMIT_WINDOW_MS,
+    );
+    if (recent.length >= EMOTE_RATE_LIMIT_MAX) {
+      emoteTimestampsByActor.set(record.actorKey, recent);
+      const message = 'Muitos emotes em pouco tempo. Aguarde um instante.';
+      transport.emitToSocket(socketId, 'player:rate_limited', {
+        action: 'emote',
+        message,
+      });
+      return { ok: false, error: message };
+    }
+    recent.push(currentMs);
+    emoteTimestampsByActor.set(record.actorKey, recent);
+
+    let active = true;
+    if (payload.emote === 'sit') {
+      active = payload.toggleOff ? false : record.activeEmote !== 'sit';
+      record.activeEmote = active ? 'sit' : null;
+    } else if (record.activeEmote === 'sit') {
+      record.activeEmote = null;
+    }
+
+    const eventPayload: PlayerEmotePayload = {
+      actorKey: record.actorKey,
+      roomId: record.roomId,
+      emote: payload.emote,
+      active,
+      timestamp: new Date(currentMs).toISOString(),
+    };
+    await broadcastEmote(record, eventPayload);
+
+    return { ok: true, self: registry.toSnapshot(record) };
+  };
+
   const handleDisconnect = (socketId: string): void => {
     const removed = registry.remove(socketId);
     if (!removed) {
@@ -1029,23 +1118,29 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   };
 
   const refreshUserCommunityProfile = async (userId: string): Promise<void> => {
-    if (!communityRepo) {
-      return;
-    }
     const matching = registry
       .listAllAuthenticated()
       .filter((record) => record.authUser?.id === userId);
     if (matching.length === 0) {
       return;
     }
-    const [topics, helpfulCount] = await Promise.all([
-      communityRepo.getUserTopics(userId),
-      communityRepo.countHelpfulRepliesForUser(userId),
+    const [topics, helpfulCount, internalUser] = await Promise.all([
+      communityRepo ? communityRepo.getUserTopics(userId) : Promise.resolve(null),
+      communityRepo ? communityRepo.countHelpfulRepliesForUser(userId) : Promise.resolve(null),
+      authRepo ? authRepo.findUserById(userId) : Promise.resolve(null),
     ]);
     for (const record of matching) {
-      record.offerTopics = topics.offer;
-      record.needTopics = topics.need;
-      record.helpfulRepliesCount = helpfulCount;
+      if (topics) {
+        record.offerTopics = topics.offer;
+        record.needTopics = topics.need;
+      }
+      if (helpfulCount !== null) {
+        record.helpfulRepliesCount = helpfulCount;
+      }
+      if (internalUser && record.authUser) {
+        record.authUser.isHost = internalUser.isHost;
+        record.isHost = internalUser.isHost;
+      }
       transport.emitToRoom(record.roomId, 'player:profile_updated', registry.toSnapshot(record));
     }
   };
@@ -1098,6 +1193,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     handleTeleportLot,
     handleTeleportDistrict,
     handleChatSend,
+    handleEmote,
     handleDisconnect,
   };
 }
@@ -1188,6 +1284,7 @@ export function attachSocketServer(
     storeRepo,
     safetyRepo,
     communityRepo,
+    authRepo,
     transport,
     features,
     initialUnlockedBlocks: options.initialUnlockedBlocks,
@@ -1211,6 +1308,7 @@ export function attachSocketServer(
               displayName: session.user.displayName,
               role: session.user.role,
               emailVerified: session.user.emailVerified,
+              isHost: Boolean(session.user.isHost),
             },
             serverActorKey: session.user.id,
             ipHash,
@@ -1278,6 +1376,9 @@ export function attachSocketServer(
     });
     socket.on('chat:send', (payload, ack) => {
       void handlers.handleChatSend(socket.id, payload).then((res) => ack?.(res));
+    });
+    socket.on('player:emote', (payload, ack) => {
+      void handlers.handleEmote(socket.id, payload).then((res) => ack?.(res));
     });
     socket.on('voice:invite', (payload) => {
       void handlers.voiceManager.handleInvite(socket.id, payload);

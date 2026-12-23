@@ -1,5 +1,6 @@
 import {
   COMMUNITY_TOPICS,
+  FIRST_VISIT_MATCH_LIMIT,
   HELP_REQUEST_KINDS,
   PLAZA_EVENT_DESC_MAX,
   PLAZA_EVENT_TITLE_MAX,
@@ -10,8 +11,10 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthRepository } from '../db/authRepository.js';
+import type { CommunityRepository } from '../db/communityRepository.js';
 import { PlazaConstraintError, type PlazaRepository } from '../db/plazaRepository.js';
-import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import type { SafetyRepository } from '../db/safetyRepository.js';
+import { getSessionUser, requireAdmin, requireAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../services/rateLimit.js';
 
 const requestsQuerySchema = z.object({
@@ -19,6 +22,11 @@ const requestsQuerySchema = z.object({
   kind: z.enum(HELP_REQUEST_KINDS).optional(),
   topic: z.enum(COMMUNITY_TOPICS).optional(),
   unanswered: z.enum(['true', 'false']).optional(),
+});
+
+const matchedQuerySchema = z.object({
+  intent: z.string().trim().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(FIRST_VISIT_MATCH_LIMIT).optional(),
 });
 
 const createRequestSchema = z.object({
@@ -57,6 +65,8 @@ const idParamsSchema = z.object({
 export interface PlazaRoutesOptions {
   authRepo: AuthRepository;
   plazaRepo: PlazaRepository;
+  communityRepo?: CommunityRepository;
+  safetyRepo?: SafetyRepository;
   onHelpfulCountChanged?: (userId: string) => Promise<void> | void;
   onRequestsChanged?: () => void;
   onRequestCreated?: (
@@ -72,12 +82,41 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
   const {
     authRepo,
     plazaRepo,
+    communityRepo,
+    safetyRepo,
     onHelpfulCountChanged,
     onRequestsChanged,
     onRequestCreated,
     onReplyCreated,
   } = options;
   const writeLimiter = createRateLimiter({ max: 15, windowMs: 60_000 });
+  const matchedLimiter = createRateLimiter({ max: 60, windowMs: 60_000 });
+
+  app.get('/api/plaza/requests/matched', async (request, reply) => {
+    const user = await getSessionUser(request, authRepo);
+    if (!matchedLimiter.check(`plaza-matched:${user?.id ?? request.ip}`).allowed) {
+      return reply.code(429).send({ error: 'Muitas consultas seguidas. Aguarde um instante.' });
+    }
+
+    const parsed = matchedQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Parâmetros inválidos.' });
+    }
+
+    const topics =
+      user && communityRepo ? await communityRepo.getUserTopics(user.id) : { offer: [], need: [] };
+    const blockedRelated =
+      user && safetyRepo ? await safetyRepo.listBlockedRelatedKeys(user.id) : [];
+
+    return plazaRepo.listMatchedRequests({
+      callerUserId: user?.id ?? null,
+      offerTopics: topics.offer,
+      needTopics: topics.need,
+      intent: parsed.data.intent ?? user?.intentTag ?? null,
+      limit: parsed.data.limit ?? FIRST_VISIT_MATCH_LIMIT,
+      excludedAuthorIds: new Set(blockedRelated),
+    });
+  });
 
   app.get('/api/plaza/requests', async (request, reply) => {
     const parsed = requestsQuerySchema.safeParse(request.query);

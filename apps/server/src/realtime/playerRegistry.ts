@@ -13,6 +13,7 @@ export interface SocketAuthUser {
   displayName: string;
   role: UserRole;
   emailVerified: boolean;
+  isHost?: boolean;
 }
 
 export interface PlayerRecord extends PlayerSnapshot {
@@ -218,6 +219,8 @@ export class PlayerRegistry {
       ...(record.helpfulRepliesCount !== undefined
         ? { helpfulRepliesCount: record.helpfulRepliesCount }
         : {}),
+      isHost: Boolean(record.authUser?.isHost ?? record.isHost),
+      activeEmote: record.activeEmote ?? null,
     };
   }
 

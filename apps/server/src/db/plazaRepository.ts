@@ -4,10 +4,12 @@ import {
   type CreatePlazaEventInput,
   type CreatePlazaReplyInput,
   type CreatePlazaRequestInput,
+  FIRST_VISIT_MATCH_LIMIT,
   type HelpRequestKind,
   type HelpRequestStatus,
   isValidCommunityTopic,
   isValidHelpRequestKind,
+  type MatchedPlazaRequestsResponse,
   type PlazaEventItem,
   type PlazaRequestItem,
   type PlazaRequestReplyItem,
@@ -40,8 +42,18 @@ export class PlazaConstraintError extends Error {
   }
 }
 
+export interface MatchedPlazaRequestsOptions {
+  callerUserId?: string | null;
+  offerTopics?: CommunityTopic[];
+  needTopics?: CommunityTopic[];
+  intent?: string | null;
+  limit?: number;
+  excludedAuthorIds?: Set<string>;
+}
+
 export interface PlazaRepository {
   listRequests(filters?: PlazaRequestFilters | string): Promise<PlazaRequestItem[]>;
+  listMatchedRequests(options?: MatchedPlazaRequestsOptions): Promise<MatchedPlazaRequestsResponse>;
   findRequestById(id: string): Promise<PlazaRequestItem | null>;
   listUnansweredRequestsOlderThan(cutoffMs: number): Promise<PlazaRequestItem[]>;
   createRequest(authorId: string, input: CreatePlazaRequestInput): Promise<PlazaRequestItem>;
@@ -281,6 +293,107 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
 
     async findRequestById(id) {
       return loadSingleRequest(id);
+    },
+
+    async listMatchedRequests(options = {}) {
+      const limit = Math.max(
+        1,
+        Math.min(FIRST_VISIT_MATCH_LIMIT, options.limit ?? FIRST_VISIT_MATCH_LIMIT),
+      );
+      const offerSet = new Set(options.offerTopics ?? []);
+      const needSet = new Set(options.needTopics ?? []);
+      const excluded = options.excludedAuthorIds ?? new Set<string>();
+
+      const openRequests = (await this.listRequests()).filter((req) => {
+        if (req.status !== 'open') {
+          return false;
+        }
+        if (options.callerUserId && req.authorId === options.callerUserId) {
+          return false;
+        }
+        if (excluded.has(req.authorId)) {
+          return false;
+        }
+        return true;
+      });
+
+      if (offerSet.size > 0 || needSet.size > 0) {
+        const ranked = openRequests
+          .map((req) => {
+            const topicScore = offerSet.has(req.topic) ? 3 : needSet.has(req.topic) ? 2 : 0;
+            const unansweredBonus = req.replies.length === 0 ? 1 : 0;
+            return { req, score: topicScore * 10 + unansweredBonus };
+          })
+          .sort((a, b) => {
+            if (b.score !== a.score) {
+              return b.score - a.score;
+            }
+            return Date.parse(b.req.createdAt) - Date.parse(a.req.createdAt);
+          })
+          .slice(0, limit)
+          .map((entry) => entry.req);
+
+        return { requests: ranked, matchedBy: 'profile_topics' };
+      }
+
+      const normalizedIntent = (options.intent ?? '')
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .trim();
+
+      const intentTopicKeywords: Array<[RegExp, CommunityTopic]> = [
+        [/market|growth|seo|ads|trafego|conteudo/, 'marketing'],
+        [/venda|crm|comercial|pipeline|sdr|b2b/, 'vendas'],
+        [/seguran|lgpd|auth|privac|hack/, 'seguranca'],
+        [/produto|pm|roadmap|onboarding|ux/, 'produto'],
+        [/dev|codigo|engenh|api|backend|front|stack|tech/, 'codigo'],
+        [/design|ui|figma|marca|brand/, 'design'],
+        [/jurid|contrat|advog|legal/, 'juridico'],
+        [/financ|contab|caixa|preco|pricing|invest/, 'financas'],
+        [/parceir|agenc|revop|indica|afiliad/, 'parcerias'],
+      ];
+
+      const matchedTopics = new Set<CommunityTopic>();
+      if (normalizedIntent) {
+        for (const [regex, topic] of intentTopicKeywords) {
+          if (regex.test(normalizedIntent)) {
+            matchedTopics.add(topic);
+          }
+        }
+      }
+
+      if (matchedTopics.size > 0) {
+        const ranked = openRequests
+          .map((req) => {
+            const topicScore = matchedTopics.has(req.topic) ? 2 : 0;
+            const unansweredBonus = req.replies.length === 0 ? 1 : 0;
+            return { req, score: topicScore * 10 + unansweredBonus };
+          })
+          .sort((a, b) => {
+            if (b.score !== a.score) {
+              return b.score - a.score;
+            }
+            return Date.parse(b.req.createdAt) - Date.parse(a.req.createdAt);
+          })
+          .slice(0, limit)
+          .map((entry) => entry.req);
+
+        return { requests: ranked, matchedBy: 'intent' };
+      }
+
+      const recent = openRequests
+        .sort((a, b) => {
+          const aUnanswered = a.replies.length === 0 ? 1 : 0;
+          const bUnanswered = b.replies.length === 0 ? 1 : 0;
+          if (bUnanswered !== aUnanswered) {
+            return bUnanswered - aUnanswered;
+          }
+          return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+        })
+        .slice(0, limit);
+
+      return { requests: recent, matchedBy: 'recent' };
     },
 
     async listUnansweredRequestsOlderThan(cutoffMs) {
