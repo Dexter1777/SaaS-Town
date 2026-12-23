@@ -49,6 +49,31 @@ npm test            # Testes Vitest em todos os workspaces
 npm run build       # Build completo (shared -> server -> web)
 ```
 
+## Feature Flags (Modo Comunidade)
+
+Por padrão, o `.env.example` sobe a plataforma em **modo Comunidade** (sem cupons, leads privados, métricas de conversão nem voz na rua), mantendo todas as tabelas do SQLite intactas:
+
+- `FEATURE_STREET_VOICE=false` — desativa voz ad-hoc na rua (`voice:street:*`); mantém mesas da Praça e escritórios (para contas com e-mail verificado).
+- `FEATURE_COUPONS=false` — oculta cupons na UI e responde `403` em `POST /api/stores/:id/coupon/claim`.
+- `FEATURE_PRIVATE_LEADS=false` — oculta leads privados na UI e responde `403` em `POST /api/stores/:id/questions` (`kind: 'lead'`).
+- `FEATURE_CONVERSION_METRICS=false` — oculta `visitToLeadRate` no painel do founder.
+- `TRUST_PROXY=false` — habilite (`true`, hops ou IP/subnet) apenas atrás de proxy reverso confiável.
+- `IP_HASH_RETENTION_HOURS=24` — retenção máxima do hash temporário de IP (`ip_hash`) usado na moderação de visitantes.
+
+Em produção (`NODE_ENV=production`), `COOKIE_SECRET` (mín. 32 caracteres) e `SMTP_HOST` são obrigatórios no boot e nenhum token de e-mail é impresso em logs.
+
+## Backup & Restauração (`npm run backup` / `npm run restore`)
+
+Os scripts em `apps/server/scripts/` realizam backup online WAL-safe do SQLite (`db.backup()`), copiam o diretório de uploads e validam integridade por checksum SHA-256 (`manifest.json`):
+
+```bash
+# Gera backup em BACKUP_DIR (padrão ./data/backups/backup-<timestamp>)
+npm run backup
+
+# Restaura um backup validando SHA-256 e limpando arquivos -wal/-shm obsoletos
+npm run restore -- ./data/backups/backup-<timestamp>
+```
+
 ## Servidor TURN Opcional (`coturn`)
 
 Em desenvolvimento local, a voz usa STUN por padrão (`STUN_URLS=stun:stun.l.google.com:19302`). Para testar relay TURN (ou redes NAT restritivas):
