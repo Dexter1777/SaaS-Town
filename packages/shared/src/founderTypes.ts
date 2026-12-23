@@ -179,6 +179,7 @@ export interface AdminUserSummary {
   role: UserRole;
   status: UserStatus;
   emailVerified: boolean;
+  isHost?: boolean;
   storeCount: number;
   createdAt: string;
 }

@@ -1,5 +1,6 @@
 import type { CommunityTopic, StorePresentationFields } from './communityTypes.js';
 import type { AVATAR_SKIN_IDS, STREET_ROOM_ID } from './constants.js';
+import type { EmoteKind } from './livingCityTypes.js';
 import type { VoiceRoomId } from './voiceTypes.js';
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
@@ -246,6 +247,9 @@ export interface PlayerSnapshot extends PlayerProfile {
   offerTopics?: CommunityTopic[];
   needTopics?: CommunityTopic[];
   helpfulRepliesCount?: number;
+  /** Selo de anfitrião concedido exclusivamente por admin. */
+  isHost?: boolean;
+  activeEmote?: EmoteKind | null;
 }
 
 export interface ChatMessagePayload {
@@ -260,7 +264,14 @@ export interface ChatMessagePayload {
 }
 
 export type ReportTargetType =
-  'chat_message' | 'user' | 'store' | 'voice_call' | 'question' | 'plaza_request' | 'plaza_reply';
+  | 'chat_message'
+  | 'user'
+  | 'store'
+  | 'voice_call'
+  | 'question'
+  | 'plaza_request'
+  | 'plaza_reply'
+  | 'guestbook_entry';
 
 /**
  * DTOs públicos de loja (Regra 3):

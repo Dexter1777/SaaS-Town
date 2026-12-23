@@ -22,6 +22,7 @@ export interface AuthUser {
   offerTopics?: CommunityTopic[];
   needTopics?: CommunityTopic[];
   helpfulRepliesCount?: number;
+  isHost?: boolean;
 }
 
 export interface RegisterInput {
@@ -115,6 +116,13 @@ export interface UserDataExport {
   reports: UserDataExportReport[];
   notificationPreferences?: NotificationPreferences;
   notifications?: NotificationItem[];
+  guestbookEntries?: Array<{
+    id: string;
+    storeId: string;
+    message: string;
+    isHidden: boolean;
+    createdAt: string;
+  }>;
 }
 
 export type LgpdExportPayload = UserDataExport;

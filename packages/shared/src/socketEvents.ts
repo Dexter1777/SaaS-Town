@@ -1,3 +1,4 @@
+import type { EmoteKind, PlayerEmotePayload } from './livingCityTypes.js';
 import type { NotificationItem } from './notificationTypes.js';
 import type {
   ActiveBillboardSlot,
@@ -231,6 +232,10 @@ export interface ClientToServerEvents {
   'voice:offer': (payload: VoiceSignalPayload) => void;
   'voice:answer': (payload: VoiceSignalPayload) => void;
   'voice:ice': (payload: VoiceSignalPayload) => void;
+  'player:emote': (
+    payload: { emote: EmoteKind; toggleOff?: boolean },
+    ack?: (response: SocketActionAck) => void,
+  ) => void;
 }
 
 export interface ModerationKickedPayload {
@@ -240,7 +245,7 @@ export interface ModerationKickedPayload {
 }
 
 export interface PlayerRateLimitedPayload {
-  action: 'teleport' | 'profile' | 'voice_invite';
+  action: 'teleport' | 'profile' | 'voice_invite' | 'emote';
   message: string;
 }
 
@@ -290,4 +295,5 @@ export interface ServerToClientEvents {
   'block:unlocked': (payload: BlockUnlockedPayload) => void;
   'billboards:rotated': (payload: BillboardsRotatedPayload) => void;
   'notification:new': (payload: { notification: NotificationItem; unreadCount: number }) => void;
+  'player:emote': (payload: PlayerEmotePayload) => void;
 }
