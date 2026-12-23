@@ -131,7 +131,7 @@ export function assertProductionEnv(env: NodeJS.ProcessEnv = process.env): void 
       'Configuracao invalida em producao: COOKIE_SECRET obrigatorio com pelo menos 32 caracteres.',
     );
   }
-  if (!env.SMTP_HOST?.trim()) {
+  if (!env.SMTP_HOST?.trim() && env.ALLOW_CONSOLE_EMAIL !== 'true') {
     throw new Error('Configuracao invalida em producao: SMTP_HOST obrigatorio.');
   }
 }

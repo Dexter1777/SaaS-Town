@@ -53,6 +53,7 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
   const host = env.SMTP_HOST?.trim();
   const from = env.SMTP_FROM?.trim() || 'SaaS Town <noreply@saastown.local>';
   const isProduction = env.NODE_ENV === 'production';
+  const allowConsoleEmail = env.ALLOW_CONSOLE_EMAIL === 'true';
 
   let transporter: Transporter | null = null;
   if (host) {
@@ -73,6 +74,11 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
       return;
     }
     if (isProduction) {
+      if (allowConsoleEmail) {
+        // Modo beta sem SMTP: nao envia e-mail e nunca registra tokens ou corpo em log de producao
+        console.info(`[email:beta-noop] Subject: ${subject}`);
+        return;
+      }
       throw new Error('SMTP_HOST nao configurado em producao; envio de e-mail recusado.');
     }
     console.info(`[email:dev] To: ${to} | Subject: ${subject}\n${text}`);

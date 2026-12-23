@@ -758,4 +758,44 @@ describe('Phase 0 — Segurança e Limpeza (0.1–0.5)', () => {
       await ctx.app.close();
     }
   });
+
+  it('0.5 beta mode: ALLOW_CONSOLE_EMAIL=true allows production boot without SMTP_HOST while never logging tokens', async () => {
+    const validSecret = 'a'.repeat(32);
+    expect(() =>
+      assertProductionEnv({
+        NODE_ENV: 'production',
+        COOKIE_SECRET: validSecret,
+        ALLOW_CONSOLE_EMAIL: 'true',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertProductionEnv({
+        NODE_ENV: 'production',
+        COOKIE_SECRET: 'short',
+        ALLOW_CONSOLE_EMAIL: 'true',
+      }),
+    ).toThrow(/COOKIE_SECRET/i);
+
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const email = createEmailService({
+        NODE_ENV: 'production',
+        ALLOW_CONSOLE_EMAIL: 'true',
+      });
+      await email.sendVerificationEmail({
+        to: 'beta@example.com',
+        displayName: 'Beta',
+        token: 'super-secret-verify-token-123',
+        verifyUrl: 'https://saastown.example/verificar-email?token=super-secret-verify-token-123',
+      });
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+      const logged = String(infoSpy.mock.calls[0]?.[0] ?? '');
+      expect(logged).toContain('[email:beta-noop]');
+      expect(logged).not.toContain('super-secret-verify-token-123');
+      expect(logged).not.toContain('beta@example.com');
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
 });
