@@ -19,8 +19,11 @@ import { VoiceZoneModal } from './components/VoiceZoneModal.js';
 import { AVATAR_SKIN_SHEETS } from './game/assets/assetManifest.js';
 import { createSaaSTownGame } from './game/config.js';
 import {
+  ApiError,
   fetchAuthMe,
+  fetchFeatures,
   fetchFounderStores,
+  fetchGuestSession,
   fetchHealth,
   fetchTownState,
 } from './network/apiClient.js';
@@ -50,6 +53,8 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
   const socketConnected = useSessionStore((state) => state.socketConnected);
   const authUser = useSessionStore((state) => state.authUser);
   const founderStoresCount = useSessionStore((state) => state.founderStoresCount);
+  const moderationNotice = useSessionStore((state) => state.moderationNotice);
+  const rateLimitToast = useSessionStore((state) => state.rateLimitToast);
   const openProfileModal = useSessionStore((state) => state.openProfileModal);
   const openModal = useSessionStore((state) => state.openModal);
 
@@ -58,6 +63,9 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
     if (!container) {
       return;
     }
+
+    let cancelled = false;
+    const controller = new AbortController();
 
     const matchedStore = initialStoreSlug
       ? useSessionStore
@@ -72,11 +80,35 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       : undefined;
 
     const initialLotIndex = matchedStore?.lotIndex ?? matchedLot?.lotIndex ?? null;
-
-    socketClient.connect(initialLotIndex);
     const { cleanup } = createSaaSTownGame(container, { initialStoreSlug });
 
+    fetchGuestSession(controller.signal)
+      .then((guest) => {
+        if (cancelled) return;
+        useSessionStore.getState().setActorKey(guest.actorKey);
+        socketClient.connect(initialLotIndex);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 403) {
+          useSessionStore.getState().setModerationNotice({
+            action: 'suspend',
+            reason: error.reason ?? error.message,
+            expiresAt: error.expiresAt ?? null,
+          });
+          socketClient.disconnect();
+          return;
+        }
+        // Fallback gracioso em modo offline/local
+        socketClient.connect(initialLotIndex);
+      });
+
     return () => {
+      cancelled = true;
+      controller.abort();
       cleanup();
       socketClient.disconnect();
     };
@@ -285,6 +317,46 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       <CreateStoreModal />
       <FounderDashboardModal />
       <AdminPanelModal />
+
+      {rateLimitToast ? (
+        <div
+          role="status"
+          className="pointer-events-none fixed top-16 left-1/2 z-50 w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-amber-400/60 bg-slate-950/95 px-3.5 py-2 text-center text-xs font-medium text-amber-200 shadow-2xl backdrop-blur-sm"
+        >
+          {rateLimitToast}
+        </div>
+      ) : null}
+
+      {moderationNotice ? (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="moderation-notice-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/60 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+            <h2 id="moderation-notice-title" className="text-lg font-bold text-rose-200">
+              {moderationNotice.action === 'kick'
+                ? 'Você foi removido da cidade'
+                : 'Acesso temporariamente suspenso'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-200">
+              <strong>Motivo:</strong> {moderationNotice.reason}
+            </p>
+            {moderationNotice.expiresAt ? (
+              <p className="mt-1.5 text-xs text-slate-300">
+                <strong>Prazo:</strong> até{' '}
+                {new Date(moderationNotice.expiresAt).toLocaleString('pt-BR')}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">
+                Caso acredite tratar-se de um engano, entre em contato com a moderação da
+                comunidade.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -292,10 +364,18 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
 export function App() {
   const route = useAppRoute();
 
-  // Bootstrap da sessão autenticada (cookie HttpOnly) uma única vez
+  // Bootstrap da sessão autenticada (cookie HttpOnly) e feature flags uma única vez
   useEffect(() => {
     const controller = new AbortController();
     useSessionStore.getState().setAuthLoading(true);
+
+    fetchFeatures(controller.signal)
+      .then((flags) => {
+        useSessionStore.getState().setFeatures(flags);
+      })
+      .catch(() => {
+        // Mantém defaults seguros (modo Comunidade)
+      });
 
     fetchAuthMe(controller.signal)
       .then(async (user) => {

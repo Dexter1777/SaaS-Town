@@ -1,12 +1,15 @@
+import { DEFAULT_FEATURE_FLAGS } from '@saas-town/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildDemoFallbackStores } from '../../network/apiClient.js';
 import { StorePublicPage } from '../../pages/StorePublicPage.js';
 import { StoresListPage } from '../../pages/StoresListPage.js';
+import { useSessionStore } from '../../store/useSessionStore.js';
 
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
+  useSessionStore.getState().setFeatures(DEFAULT_FEATURE_FLAGS);
 });
 
 describe('Páginas públicas acessíveis (/lojas e /loja/:slug)', () => {
@@ -45,6 +48,7 @@ describe('Páginas públicas acessíveis (/lojas e /loja/:slug)', () => {
 
   describe('StorePublicPage', () => {
     it('exibe detalhes da FlowCRM, badge de demonstração, couponDescription sem código e navega para /?loja=flowcrm', () => {
+      useSessionStore.getState().setFeatures({ coupons: true });
       const flowcrm = buildDemoFallbackStores().find((s) => s.slug === 'flowcrm');
       if (!flowcrm) {
         throw new Error('Seed FlowCRM não encontrada');

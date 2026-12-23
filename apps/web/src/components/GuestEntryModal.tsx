@@ -4,6 +4,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   INTENT_TAG_MAX_LENGTH,
   INTENT_TAG_PRESETS,
+  validateDisplayName,
 } from '@saas-town/shared';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AVATAR_SKIN_SHEETS } from '../game/assets/assetManifest.js';
@@ -22,12 +23,14 @@ export function GuestEntryModal() {
   const [displayName, setDisplayName] = useState(currentName);
   const [skin, setSkin] = useState<AvatarSkinId>(currentSkin);
   const [intentTag, setIntentTag] = useState(currentIntent);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setDisplayName(currentName);
       setSkin(currentSkin);
       setIntentTag(currentIntent);
+      setNameError(null);
     }
   }, [isOpen, currentName, currentSkin, currentIntent]);
 
@@ -37,8 +40,14 @@ export function GuestEntryModal() {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    const validation = validateDisplayName(displayName);
+    if (!validation.ok) {
+      setNameError(validation.reason);
+      return;
+    }
+    setNameError(null);
     updateProfile({
-      displayName,
+      displayName: validation.value,
       skin,
       intentTag,
       completeOnboarding: true,
@@ -96,10 +105,23 @@ export function GuestEntryModal() {
               type="text"
               maxLength={DISPLAY_NAME_MAX_LENGTH}
               value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onChange={(event) => {
+                setDisplayName(event.target.value);
+                if (nameError) {
+                  setNameError(null);
+                }
+              }}
               placeholder="Ex.: Ana, João, DevCRM..."
               className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
             />
+            {nameError ? (
+              <p
+                role="alert"
+                className="mt-1.5 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1.5 text-xs text-rose-200"
+              >
+                {nameError}
+              </p>
+            ) : null}
           </div>
 
           <div>

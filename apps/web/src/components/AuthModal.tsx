@@ -1,4 +1,8 @@
-import { CONSENT_POLICY_VERSION, DISPLAY_NAME_MAX_LENGTH } from '@saas-town/shared';
+import {
+  CONSENT_POLICY_VERSION,
+  DISPLAY_NAME_MAX_LENGTH,
+  validateDisplayName,
+} from '@saas-town/shared';
 import { type FormEvent, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -25,6 +29,7 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
   const storeMode = useSessionStore((state) => state.authModalMode);
   const storeToken = useSessionStore((state) => state.authModalToken);
   const authUser = useSessionStore((state) => state.authUser);
+  const features = useSessionStore((state) => state.features);
   const skin = useSessionStore((state) => state.skin);
   const intentTag = useSessionStore((state) => state.intentTag);
   const setAuthUser = useSessionStore((state) => state.setAuthUser);
@@ -150,12 +155,19 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
       return;
     }
 
+    const rawName = displayName.trim() || 'Founder';
+    const nameCheck = validateDisplayName(rawName);
+    if (!nameCheck.ok) {
+      setErrorMsg(nameCheck.reason);
+      return;
+    }
+
     setBusy(true);
     try {
       const { user } = await registerAccount({
         email: email.trim(),
         password,
-        displayName: displayName.trim() || 'Founder',
+        displayName: nameCheck.value,
         skin,
         intentTag,
         acceptedTerms,
@@ -257,7 +269,9 @@ export function AuthModal({ standalone = false, initialMode, initialToken }: Aut
                     : 'Entrar na SaaS Town'}
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Crie conta ou entre para cadastrar seu SaaS, resgatar cupons, favoritar e enviar leads.
+            {features.coupons || features.privateLeads
+              ? 'Crie conta ou entre para cadastrar seu SaaS, resgatar cupons, favoritar e enviar leads.'
+              : 'Crie conta ou entre para cadastrar seu SaaS, recomendar, favoritar e participar da comunidade.'}
           </p>
         </div>
         <button

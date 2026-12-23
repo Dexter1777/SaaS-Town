@@ -67,6 +67,7 @@ function statusBadge(store: FounderStoreRecord): { text: string; className: stri
 export function FounderDashboardModal() {
   const activeModal = useSessionStore((state) => state.activeModal);
   const authUser = useSessionStore((state) => state.authUser);
+  const features = useSessionStore((state) => state.features);
   const closeModal = useSessionStore((state) => state.closeModal);
   const openModal = useSessionStore((state) => state.openModal);
   const applyTownState = useSessionStore((state) => state.applyTownState);
@@ -155,6 +156,9 @@ export function FounderDashboardModal() {
 
   const activeStore = dashboard?.store ?? stores.find((s) => s.id === selectedStoreId) ?? null;
   const metrics = dashboard?.periods[period];
+  const visibleInbox = (dashboard?.inbox ?? []).filter(
+    (item) => features.privateLeads || item.kind !== 'lead',
+  );
 
   const handleSaveEdit = async (event: FormEvent) => {
     event.preventDefault();
@@ -171,8 +175,12 @@ export function FounderDashboardModal() {
         demoUrl: editDemoUrl.trim() || null,
         accentColor: editAccentColor,
         facadeStyle: editFacadeStyle,
-        couponDescription: editCouponDesc.trim() || null,
-        couponCode: editCouponCode.trim() || null,
+        ...(features.coupons
+          ? {
+              couponDescription: editCouponDesc.trim() || null,
+              couponCode: editCouponCode.trim() || null,
+            }
+          : {}),
       });
       setFeedback(
         res.pendingReview
@@ -278,7 +286,9 @@ export function FounderDashboardModal() {
               Painel do Founder
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Acompanhe métricas, responda perguntas, atenda leads privados e gerencie sua loja.
+              {features.privateLeads
+                ? 'Acompanhe métricas, responda perguntas, atenda leads privados e gerencie sua loja.'
+                : 'Acompanhe métricas, responda perguntas públicas e gerencie sua loja.'}
             </p>
           </div>
           <button
@@ -361,7 +371,7 @@ export function FounderDashboardModal() {
                   tab === 'inbox' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
                 }`}
               >
-                Caixa de Entrada ({dashboard?.inbox.length ?? 0})
+                Caixa de Entrada ({visibleInbox.length})
               </button>
               <button
                 type="button"
@@ -421,14 +431,22 @@ export function FounderDashboardModal() {
                     { label: 'Cliques em outdoor', value: String(metrics.outdoorClicks) },
                     { label: 'Cliques em demo', value: String(metrics.demoClicks) },
                     { label: 'Cliques no site', value: String(metrics.websiteClicks) },
-                    { label: 'Cupons resgatados', value: String(metrics.couponClaims) },
                     { label: 'Recomendações', value: String(metrics.recommendations) },
-                    { label: 'Leads privados', value: String(metrics.leads) },
-                    {
-                      label: 'Taxa visita → lead',
-                      value: `${metrics.visitToLeadRate}%`,
-                      highlight: true,
-                    },
+                    ...(features.coupons
+                      ? [{ label: 'Cupons resgatados', value: String(metrics.couponClaims) }]
+                      : []),
+                    ...(features.privateLeads
+                      ? [{ label: 'Leads privados', value: String(metrics.leads) }]
+                      : []),
+                    ...(features.conversionMetrics
+                      ? [
+                          {
+                            label: 'Taxa visita → lead',
+                            value: `${metrics.visitToLeadRate}%`,
+                            highlight: true,
+                          },
+                        ]
+                      : []),
                   ].map((card) => (
                     <div
                       key={card.label}
@@ -449,12 +467,14 @@ export function FounderDashboardModal() {
             {/* Aba Caixa de Entrada */}
             {tab === 'inbox' && dashboard ? (
               <div className="mt-4 space-y-3">
-                {dashboard.inbox.length === 0 ? (
+                {visibleInbox.length === 0 ? (
                   <p className="py-8 text-center text-xs text-slate-400">
-                    Nenhuma pergunta ou lead recebido ainda.
+                    {features.privateLeads
+                      ? 'Nenhuma pergunta ou lead recebido ainda.'
+                      : 'Nenhuma pergunta recebida ainda.'}
                   </p>
                 ) : (
-                  dashboard.inbox.map((item) => (
+                  visibleInbox.map((item) => (
                     <div
                       key={item.id}
                       className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs"
@@ -597,7 +617,7 @@ export function FounderDashboardModal() {
                 </div>
 
                 <p className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
-                  Alterações de frase, cor e cupom entram no ar na hora. Alterações de{' '}
+                  Alterações de frase e cor entram no ar na hora. Alterações de{' '}
                   <strong>nome, logo ou URLs</strong> em lojas aprovadas vão para revisão (mantendo
                   a versão aprovada no ar até aprovação).
                 </p>
@@ -698,38 +718,40 @@ export function FounderDashboardModal() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="edit-coupon-desc"
-                        className="block font-medium text-slate-200"
-                      >
-                        Descrição do cupom
-                      </label>
-                      <input
-                        id="edit-coupon-desc"
-                        type="text"
-                        value={editCouponDesc}
-                        onChange={(event) => setEditCouponDesc(event.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
-                      />
+                  {features.coupons ? (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="edit-coupon-desc"
+                          className="block font-medium text-slate-200"
+                        >
+                          Descrição do cupom
+                        </label>
+                        <input
+                          id="edit-coupon-desc"
+                          type="text"
+                          value={editCouponDesc}
+                          onChange={(event) => setEditCouponDesc(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-coupon-code"
+                          className="block font-medium text-slate-200"
+                        >
+                          Código do cupom
+                        </label>
+                        <input
+                          id="edit-coupon-code"
+                          type="text"
+                          value={editCouponCode}
+                          onChange={(event) => setEditCouponCode(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-white"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label
-                        htmlFor="edit-coupon-code"
-                        className="block font-medium text-slate-200"
-                      >
-                        Código do cupom
-                      </label>
-                      <input
-                        id="edit-coupon-code"
-                        type="text"
-                        value={editCouponCode}
-                        onChange={(event) => setEditCouponCode(event.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-white"
-                      />
-                    </div>
-                  </div>
+                  ) : null}
 
                   <div>
                     <label htmlFor="edit-logo" className="block font-medium text-slate-200">

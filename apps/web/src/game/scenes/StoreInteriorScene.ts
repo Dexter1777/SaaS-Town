@@ -356,9 +356,12 @@ export class StoreInteriorScene extends Phaser.Scene {
     this.placeInteriorProp('feature_board', 80, 150, 'feature_board', 'O que agrega', accent);
     this.placeInteriorProp('lounge_sofa', 48, 288, null, null, accent);
 
+    const thirdTotemLabel = useSessionStore.getState().features.coupons
+      ? 'E · Benefício'
+      : 'E · Recomendar';
     this.placeInteriorProp('demo_kiosk', 168, 224, 'kiosk_demo', 'E · Ver Demo', accent);
     this.placeInteriorProp('demo_kiosk', 240, 224, 'kiosk_value', 'E · Recursos', accent);
-    this.placeInteriorProp('demo_kiosk', 312, 224, 'kiosk_coupon', 'E · Benefício', accent);
+    this.placeInteriorProp('demo_kiosk', 312, 224, 'kiosk_coupon', thirdTotemLabel, accent);
 
     this.placeInteriorProp('reception_desk', 396, 192, 'reception', 'Balcão 24/7', accent);
 
@@ -441,7 +444,11 @@ export class StoreInteriorScene extends Phaser.Scene {
               voiceRoomLabel: `Escritório ${this.getStoreName()}`,
             });
           } else {
-            useChatStore.getState().openKiosk(hotspotKind, this.storeSlug);
+            const targetKiosk =
+              hotspotKind === 'kiosk_coupon' && !useSessionStore.getState().features.coupons
+                ? 'kiosk_value'
+                : hotspotKind;
+            useChatStore.getState().openKiosk(targetKiosk, this.storeSlug);
           }
         },
       );
@@ -646,8 +653,12 @@ export class StoreInteriorScene extends Phaser.Scene {
     if (!hotspot) {
       return null;
     }
+    const label =
+      hotspot.kind === 'kiosk_coupon' && !useSessionStore.getState().features.coupons
+        ? 'E · Recomendar'
+        : `E · ${hotspot.label}`;
     return {
-      label: `E · ${hotspot.label}`,
+      label,
       kind: hotspot.kind,
       storeSlug: this.storeSlug,
     };
@@ -665,7 +676,11 @@ export class StoreInteriorScene extends Phaser.Scene {
       });
       return;
     }
-    useChatStore.getState().openKiosk(hotspot.kind, this.storeSlug);
+    const targetKiosk =
+      hotspot.kind === 'kiosk_coupon' && !useSessionStore.getState().features.coupons
+        ? 'kiosk_value'
+        : hotspot.kind;
+    useChatStore.getState().openKiosk(targetKiosk, this.storeSlug);
   }
 
   private async exitToStreet(): Promise<void> {

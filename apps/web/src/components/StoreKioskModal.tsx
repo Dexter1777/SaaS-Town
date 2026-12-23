@@ -36,6 +36,7 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
 
   const authUser = useSessionStore((state) => state.authUser);
   const actorKey = useSessionStore((state) => state.actorKey);
+  const features = useSessionStore((state) => state.features);
   const townStores = useSessionStore((state) => state.townStores);
   const openModal = useSessionStore((state) => state.openModal);
 
@@ -124,12 +125,17 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
   const demoHref = store.demoUrl && isSafeHttpUrl(store.demoUrl) ? store.demoUrl : null;
   const websiteHref = isSafeHttpUrl(store.websiteUrl) ? store.websiteUrl : null;
   const storeId = store.id ?? store.slug;
+  const effectiveReceptionKind: QuestionLeadKind = features.privateLeads
+    ? receptionKind
+    : 'question';
 
   const headingByKind: Record<typeof activeKiosk, string> = {
     kiosk_demo: `${store.name} · Demonstração do Produto`,
     kiosk_value: `${store.name} · Principais Recursos`,
     feature_board: `${store.name} · O que agrega`,
-    kiosk_coupon: `${store.name} · Benefício / Cupom`,
+    kiosk_coupon: features.coupons
+      ? `${store.name} · Benefício / Cupom`
+      : `${store.name} · Recomendações da Comunidade`,
     reception: `${store.name} · Balcão 24/7`,
     office_table: `${store.name} · Mesa do Escritório`,
     exit: 'Sair para a Rua',
@@ -230,7 +236,7 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
       setErrorMsg('Escreva sua mensagem antes de enviar.');
       return;
     }
-    if (receptionKind === 'lead' && !shareEmail) {
+    if (effectiveReceptionKind === 'lead' && !shareEmail) {
       setErrorMsg('Marque o consentimento de compartilhamento de e-mail para enviar um lead.');
       return;
     }
@@ -238,14 +244,14 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
     setBusy(true);
     try {
       await createStoreQuestionOrLead(storeId, {
-        kind: receptionKind,
+        kind: effectiveReceptionKind,
         message: messageDraft.trim(),
-        shareEmail: receptionKind === 'lead',
+        shareEmail: effectiveReceptionKind === 'lead',
       });
       setMessageDraft('');
       setShareEmail(false);
       setFeedback(
-        receptionKind === 'lead'
+        effectiveReceptionKind === 'lead'
           ? 'Lead privado enviado com sucesso! O time deste SaaS foi notificado.'
           : 'Pergunta enviada! Quando o founder responder, ela aparecerá na vitrine da loja.',
       );
@@ -415,7 +421,43 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
           ) : null}
 
           {activeKiosk === 'kiosk_coupon' ? (
-            store.isDemo ? (
+            !features.coupons ? (
+              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
+                <p className="text-xs leading-relaxed text-slate-300">
+                  No modo Comunidade, cupons estão desativados. Você pode recomendar ou favoritar
+                  este SaaS para apoiar quem está construindo!
+                </p>
+                {!store.isDemo ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRecommend()}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        interaction?.recommended
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      👍 {interaction?.recommended ? 'Recomendado' : 'Recomendar'} (
+                      {interaction?.recommendationsCount ?? store.recommendationsCount ?? 0})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleFavorite()}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        interaction?.favorited
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-amber-400'
+                      }`}
+                    >
+                      ★ {interaction?.favorited ? 'Favoritado' : 'Favoritar'}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : store.isDemo ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3.5">
                 <p className="text-xs font-semibold text-amber-200">
                   Loja demonstração — sem cupons reais disponíveis
@@ -465,39 +507,46 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
                   Loja demonstração — sem captação de leads reais
                 </p>
                 <p className="mt-1.5 text-xs leading-relaxed text-amber-100/80">
-                  Em lojas reais cadastradas por founders, você pode enviar perguntas públicas ou
-                  deixar um lead privado com consentimento explícito de e-mail.
+                  {features.privateLeads
+                    ? 'Em lojas reais cadastradas por founders, você pode enviar perguntas públicas ou deixar um lead privado com consentimento explícito de e-mail.'
+                    : 'Em lojas reais da comunidade, você pode enviar perguntas públicas diretamente para o founder.'}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleReceptionSubmit} className="space-y-3">
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setReceptionKind('question')}
-                    className={`rounded-lg py-1.5 font-semibold ${
-                      receptionKind === 'question' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
-                    }`}
-                  >
-                    Fazer pergunta pública
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceptionKind('lead')}
-                    className={`rounded-lg py-1.5 font-semibold ${
-                      receptionKind === 'lead' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
-                    }`}
-                  >
-                    Enviar lead privado
-                  </button>
-                </div>
+                {features.privateLeads ? (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setReceptionKind('question')}
+                      className={`rounded-lg py-1.5 font-semibold ${
+                        effectiveReceptionKind === 'question'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300'
+                      }`}
+                    >
+                      Fazer pergunta pública
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReceptionKind('lead')}
+                      className={`rounded-lg py-1.5 font-semibold ${
+                        effectiveReceptionKind === 'lead'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-300'
+                      }`}
+                    >
+                      Enviar lead privado
+                    </button>
+                  </div>
+                ) : null}
 
                 <div>
                   <label
                     htmlFor="reception-msg"
                     className="block text-xs font-medium text-slate-200"
                   >
-                    {receptionKind === 'lead'
+                    {effectiveReceptionKind === 'lead'
                       ? 'Sua mensagem privada para o time deste SaaS'
                       : 'Sua pergunta pública sobre o produto'}
                   </label>
@@ -508,7 +557,7 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
                     value={messageDraft}
                     onChange={(event) => setMessageDraft(event.target.value)}
                     placeholder={
-                      receptionKind === 'lead'
+                      effectiveReceptionKind === 'lead'
                         ? 'Conte brevemente seu caso de uso para receber retorno...'
                         : 'Tire uma dúvida que possa ajudar outros visitantes...'
                     }
@@ -516,7 +565,7 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
                   />
                 </div>
 
-                {receptionKind === 'lead' ? (
+                {effectiveReceptionKind === 'lead' ? (
                   <label className="flex items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
                     <input
                       type="checkbox"
@@ -537,7 +586,7 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
                     ? 'Entrar para enviar'
                     : busy
                       ? 'Enviando...'
-                      : receptionKind === 'lead'
+                      : effectiveReceptionKind === 'lead'
                         ? 'Enviar lead privado'
                         : 'Enviar pergunta pública'}
                 </button>

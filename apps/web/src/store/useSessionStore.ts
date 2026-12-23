@@ -3,8 +3,11 @@ import {
   type AuthUser,
   AVATAR_SKIN_IDS,
   type AvatarSkinId,
+  DEFAULT_FEATURE_FLAGS,
   type DistrictId,
+  type FeatureFlags,
   INTENT_TAG_MAX_LENGTH,
+  type ModerationAction,
   type PublicStoreDetail,
   type RoomId,
   STREET_1_ID,
@@ -116,6 +119,12 @@ function persistSession(session: PersistedSession): void {
   }
 }
 
+export interface ModerationNotice {
+  action: ModerationAction;
+  reason: string;
+  expiresAt: string | null;
+}
+
 interface SessionState extends PersistedSession {
   blockedKeys: string[];
   blockedRelatedKeys: string[];
@@ -123,6 +132,11 @@ interface SessionState extends PersistedSession {
   totalOnline: number;
   socketConnected: boolean;
   isProfileModalOpen: boolean;
+
+  // Plano Comunidade Fase 0: Feature flags & moderação
+  features: FeatureFlags;
+  moderationNotice: ModerationNotice | null;
+  rateLimitToast: string | null;
 
   // Phase 2 & 4: Auth, Town State, Expansion, Billboards & Modals
   authUser: AuthUser | null;
@@ -166,6 +180,10 @@ interface SessionState extends PersistedSession {
   setAuthUser: (user: AuthUser | null) => void;
   setAuthLoading: (loading: boolean) => void;
   setFounderStoresCount: (count: number) => void;
+  setActorKey: (actorKey: string) => void;
+  setFeatures: (features: Partial<FeatureFlags>) => void;
+  setModerationNotice: (notice: ModerationNotice | null) => void;
+  setRateLimitToast: (message: string | null) => void;
   setActiveStoreSlug: (slug: string | null) => void;
   applyTownState: (state: TownStateResponse) => void;
   upsertTownStore: (store: PublicStoreDetail) => void;
@@ -216,6 +234,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   totalOnline: 1,
   socketConnected: false,
   isProfileModalOpen: !initial.hasCompletedOnboarding,
+
+  features: { ...DEFAULT_FEATURE_FLAGS },
+  moderationNotice: null,
+  rateLimitToast: null,
 
   authUser: null,
   authLoading: true,
@@ -330,6 +352,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setAuthLoading: (loading) => set({ authLoading: loading }),
   setFounderStoresCount: (count) => set({ founderStoresCount: Math.max(0, count) }),
+  setActorKey: (actorKey) => {
+    const trimmed = actorKey.trim();
+    if (!trimmed) return;
+    set({ actorKey: trimmed });
+  },
+  setFeatures: (partial) =>
+    set((curr) => ({
+      features: {
+        ...curr.features,
+        ...partial,
+      },
+    })),
+  setModerationNotice: (notice) => set({ moderationNotice: notice }),
+  setRateLimitToast: (message) => set({ rateLimitToast: message }),
   setActiveStoreSlug: (slug) => set({ activeStoreSlug: slug }),
 
   applyTownState: (state) => {
@@ -359,6 +395,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       districtOnlineCounts: state.districtOnlineCounts
         ? { ...DEFAULT_DISTRICT_COUNTS, ...state.districtOnlineCounts }
         : curr.districtOnlineCounts,
+      features: state.features ? { ...curr.features, ...state.features } : curr.features,
     }));
   },
 

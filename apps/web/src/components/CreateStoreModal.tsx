@@ -37,6 +37,7 @@ const COLOR_PRESETS = ['#3b82f6', '#10b981', '#f97316', '#8b5cf6', '#ec4899', '#
 export function CreateStoreModal() {
   const activeModal = useSessionStore((state) => state.activeModal);
   const authUser = useSessionStore((state) => state.authUser);
+  const features = useSessionStore((state) => state.features);
   const townStores = useSessionStore((state) => state.townStores);
   const reservedLotKeys = useSessionStore((state) => state.reservedLotKeys);
   const unlockedBlocks = useSessionStore((state) => state.unlockedBlocks);
@@ -276,8 +277,8 @@ export function CreateStoreModal() {
         demoUrl: demoUrl.trim() || null,
         outdoorTagline: outdoorTagline.trim() || null,
         profileTags,
-        couponCode: couponCode.trim() || null,
-        couponDescription: couponDescription.trim() || null,
+        couponCode: features.coupons ? couponCode.trim() || null : null,
+        couponDescription: features.coupons ? couponDescription.trim() || null : null,
       });
 
       if (logoFile) {
@@ -687,40 +688,42 @@ export function CreateStoreModal() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="store-coupon-desc"
-                  className="block text-xs font-medium text-slate-200"
-                >
-                  Descrição pública do cupom (opcional)
-                </label>
-                <input
-                  id="store-coupon-desc"
-                  type="text"
-                  value={couponDescription}
-                  onChange={(event) => setCouponDescription(event.target.value)}
-                  placeholder="Ex.: 20% off nos 3 primeiros meses"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
-                />
+            {features.coupons ? (
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="store-coupon-desc"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    Descrição pública do cupom (opcional)
+                  </label>
+                  <input
+                    id="store-coupon-desc"
+                    type="text"
+                    value={couponDescription}
+                    onChange={(event) => setCouponDescription(event.target.value)}
+                    placeholder="Ex.: 20% off nos 3 primeiros meses"
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="store-coupon-code"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    Código do cupom (só revelado ao resgatar logado)
+                  </label>
+                  <input
+                    id="store-coupon-code"
+                    type="text"
+                    value={couponCode}
+                    onChange={(event) => setCouponCode(event.target.value)}
+                    placeholder="Ex.: SAASTOWN20"
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label
-                  htmlFor="store-coupon-code"
-                  className="block text-xs font-medium text-slate-200"
-                >
-                  Código do cupom (só revelado ao resgatar logado)
-                </label>
-                <input
-                  id="store-coupon-code"
-                  type="text"
-                  value={couponCode}
-                  onChange={(event) => setCouponCode(event.target.value)}
-                  placeholder="Ex.: SAASTOWN20"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
-                />
-              </div>
-            </div>
+            ) : null}
 
             <div>
               <label htmlFor="store-logo" className="block text-xs font-medium text-slate-200">

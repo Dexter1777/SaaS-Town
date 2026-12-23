@@ -22,10 +22,17 @@ export function VoiceInviteToast() {
       ? 'Chamada WebRTC (STUN/TURN).'
       : 'Chamada P2P: seu endereço IP pode ficar visível aos participantes.';
 
+  const needsEmailVerification = Boolean(authUser && !authUser.emailVerified);
+
   const handleAccept = () => {
     if (!authUser) {
       voiceTransport.showNotice('Entre na sua conta para conversar por voz.');
       openModal('auth', { authMode: 'login' });
+      return;
+    }
+    if (!authUser.emailVerified) {
+      voiceTransport.showNotice('Verifique seu e-mail para conversar por voz.');
+      openModal('auth', { authMode: 'verify_email' });
       return;
     }
     void voiceTransport.accept(pendingInvite.voiceRoomId, pendingInvite.inviteId);
@@ -78,6 +85,12 @@ export function VoiceInviteToast() {
       {isInAnotherCall ? (
         <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200">
           Você está em outra chamada ({activeRoom?.roomLabel}). Deseja trocar para esta chamada?
+        </p>
+      ) : null}
+
+      {needsEmailVerification ? (
+        <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200">
+          Verifique seu e-mail para conversar por voz.
         </p>
       ) : null}
 

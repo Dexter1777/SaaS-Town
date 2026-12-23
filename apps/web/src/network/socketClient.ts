@@ -46,8 +46,14 @@ class SaaSTownSocketClient {
   private pendingInitialLotIndex: number | null = null;
   private lastLocalChatMs = 0;
   private rateLimitTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private moderationBlocked = false;
 
   public connect(initialLotIndex?: number | null): void {
+    if (this.moderationBlocked) {
+      return;
+    }
+
     if (typeof initialLotIndex === 'number') {
       this.pendingInitialLotIndex = initialLotIndex;
     }
@@ -329,6 +335,28 @@ class SaaSTownSocketClient {
       useSessionStore.getState().setBillboards(payload.slots);
       this.handlers?.onTownStoresChanged?.();
     });
+
+    // Plano Comunidade Fase 0: Moderação e limites de frequência
+    socket.on('moderation:kicked', (payload) => {
+      this.moderationBlocked = true;
+      useSessionStore.getState().setModerationNotice({
+        action: payload.action,
+        reason: payload.reason,
+        expiresAt: payload.expiresAt,
+      });
+      this.disconnect();
+    });
+
+    socket.on('player:rate_limited', (payload) => {
+      this.showRateLimitNotice(payload.message);
+      useSessionStore.getState().setRateLimitToast(payload.message);
+      if (this.toastTimer) {
+        clearTimeout(this.toastTimer);
+      }
+      this.toastTimer = setTimeout(() => {
+        useSessionStore.getState().setRateLimitToast(null);
+      }, 4000);
+    });
   }
 
   public disconnect(): void {
@@ -346,6 +374,9 @@ class SaaSTownSocketClient {
    * no servidor (essencial para voz autenticada e presença "De plantão").
    */
   public reconnect(): void {
+    if (this.moderationBlocked) {
+      return;
+    }
     if (!this.socket) {
       this.connect();
       return;
@@ -519,7 +550,6 @@ class SaaSTownSocketClient {
     this.socket.emit(
       'player:join',
       {
-        actorKey: session.actorKey,
         displayName: session.displayName,
         skin: session.skin,
         intentTag: session.intentTag,
@@ -547,8 +577,7 @@ class SaaSTownSocketClient {
 
   private async syncBlocksFromServer(): Promise<void> {
     try {
-      const actorKey = useSessionStore.getState().actorKey;
-      const blocked = await fetchBlocks(actorKey);
+      const blocked = await fetchBlocks();
       useSessionStore.getState().setBlockedKeys(blocked);
     } catch {
       // Keep current local state if server is unreachable
@@ -557,8 +586,10 @@ class SaaSTownSocketClient {
 
   private handleSnapshot(payload: PlayerSnapshotEventPayload): void {
     this.replaceRoomBucket(payload.roomId, payload.players, payload.self.actorKey);
-    useSessionStore.getState().setActiveRoomId(payload.roomId);
-    useSessionStore.getState().setTotalOnline(payload.onlineCount);
+    const session = useSessionStore.getState();
+    session.setActorKey(payload.self.actorKey);
+    session.setActiveRoomId(payload.roomId);
+    session.setTotalOnline(payload.onlineCount);
 
     if (this.handlers?.roomId === payload.roomId) {
       const remotes = this.getRemotePlayers(payload.roomId);

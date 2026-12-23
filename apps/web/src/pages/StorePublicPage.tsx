@@ -27,6 +27,7 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
   const [notFound, setNotFound] = useState(initialStore === null);
 
   const actorKey = useSessionStore((state) => state.actorKey);
+  const features = useSessionStore((state) => state.features);
   const openStoreReportMenu = useChatStore((state) => state.openStoreReportMenu);
 
   useEffect(() => {
@@ -223,7 +224,7 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                 </ul>
               </section>
 
-              {store.couponDescription ? (
+              {features.coupons && store.couponDescription ? (
                 <section
                   aria-labelledby="benefit-heading"
                   className="mt-6 rounded-xl border border-slate-800 bg-slate-950/70 p-4"

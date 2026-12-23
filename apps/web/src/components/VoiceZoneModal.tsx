@@ -33,11 +33,19 @@ export function VoiceZoneModal() {
     voiceConfig?.privacyNotice ??
     'Em chamadas P2P seu endereço IP pode ficar visível aos outros participantes. O microfone só é ativado após sua confirmação.';
 
+  const needsEmailVerification = Boolean(authUser && !authUser.emailVerified);
+
   const handleJoinVoice = async () => {
     if (!authUser) {
       closeModal();
       openModal('auth', { authMode: 'login' });
       voiceTransport.showNotice('Entre na sua conta para conversar por voz.');
+      return;
+    }
+    if (!authUser.emailVerified) {
+      closeModal();
+      openModal('auth', { authMode: 'verify_email' });
+      voiceTransport.showNotice('Verifique seu e-mail para conversar por voz.');
       return;
     }
     const ok = await voiceTransport.joinZone(voiceRoomId);
@@ -51,6 +59,12 @@ export function VoiceZoneModal() {
       closeModal();
       openModal('auth', { authMode: 'login' });
       voiceTransport.showNotice('Entre na sua conta para convidar alguém para voz.');
+      return;
+    }
+    if (!authUser.emailVerified) {
+      closeModal();
+      openModal('auth', { authMode: 'verify_email' });
+      voiceTransport.showNotice('Verifique seu e-mail para conversar por voz.');
       return;
     }
     voiceTransport.invite(voiceRoomId, targetActorKey);
@@ -89,6 +103,22 @@ export function VoiceZoneModal() {
           <p className="mt-1">{privacyText}</p>
         </div>
 
+        {needsEmailVerification ? (
+          <div className="mt-4 rounded-xl border border-amber-500/50 bg-amber-950/35 p-3 text-xs text-amber-100">
+            <p className="font-semibold">Verifique seu e-mail para conversar por voz.</p>
+            <button
+              type="button"
+              onClick={() => {
+                closeModal();
+                openModal('auth', { authMode: 'verify_email' });
+              }}
+              className="mt-2 rounded-lg bg-amber-500 px-3 py-1 font-semibold text-slate-950 hover:bg-amber-400"
+            >
+              Verificar e-mail agora
+            </button>
+          </div>
+        ) : null}
+
         <div className="mt-4 flex flex-col gap-2">
           {isInThisRoom ? (
             <button
@@ -104,10 +134,15 @@ export function VoiceZoneModal() {
           ) : (
             <button
               type="button"
+              disabled={needsEmailVerification}
               onClick={() => void handleJoinVoice()}
-              className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
-              {authUser ? 'Entrar na conversa por voz' : 'Entrar na conta para usar voz'}
+              {!authUser
+                ? 'Entrar na conta para usar voz'
+                : needsEmailVerification
+                  ? 'Verifique seu e-mail para usar voz'
+                  : 'Entrar na conversa por voz'}
             </button>
           )}
         </div>

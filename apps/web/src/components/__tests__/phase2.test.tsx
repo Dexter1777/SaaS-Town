@@ -1,4 +1,8 @@
-import { CONSENT_POLICY_VERSION, type PublicStoreDetail } from '@saas-town/shared';
+import {
+  CONSENT_POLICY_VERSION,
+  DEFAULT_FEATURE_FLAGS,
+  type PublicStoreDetail,
+} from '@saas-town/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrivacyPage } from '../../pages/PrivacyPage.js';
@@ -52,6 +56,7 @@ afterEach(() => {
   useChatStore.getState().closeKiosk();
   useSessionStore.getState().closeModal();
   useSessionStore.getState().setAuthUser(null);
+  useSessionStore.getState().setFeatures(DEFAULT_FEATURE_FLAGS);
 });
 
 describe('Fase 2 — Privacidade, Termos, Auth e Interações em Loja', () => {
@@ -98,6 +103,12 @@ describe('Fase 2 — Privacidade, Termos, Auth e Interações em Loja', () => {
   });
 
   it('StoreKioskModal em loja real alterna Pergunta vs Lead (exigindo checkbox de e-mail para Lead) e só revela cupom após resgate', async () => {
+    useSessionStore.getState().setFeatures({
+      streetVoice: false,
+      coupons: true,
+      privateLeads: true,
+      conversionMetrics: true,
+    });
     useSessionStore.getState().setAuthUser({
       id: 'user-1',
       email: 'visitante@saas.com',

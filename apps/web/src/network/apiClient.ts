@@ -1,6 +1,8 @@
 import {
   type ActiveBillboardSlot,
+  type AdminReportActionInput,
   type AdminReportItem,
+  type AdminStoreAction,
   type AdminStoreReviewItem,
   type AdminUserSummary,
   type AnalyticsEventType,
@@ -13,11 +15,14 @@ import {
   type CreateStoreInput,
   DEMO_STORE_SEEDS,
   type DistrictId,
+  type FeatureFlags,
   type ForgotPasswordInput,
   type FounderStoreRecord,
   type HealthResponse,
   LOGO_MAX_BYTES,
   type LoginInput,
+  type ModerationAction,
+  type ModerationSanctionItem,
   type PlazaEventItem,
   type PlazaRequestItem,
   type PlazaRequestReplyItem,
@@ -40,11 +45,18 @@ import {
 } from '@saas-town/shared';
 
 export interface CreateReportInput {
-  reporterKey: string;
+  reporterKey?: string;
   targetType: ReportTargetType;
   targetId: string;
-  contextSnapshot: string;
+  targetActorKey?: string;
+  contextSnapshot?: string;
   reason: string;
+}
+
+export interface GuestSessionResponse {
+  actorKey: string;
+  isAuthenticated: boolean;
+  banned: false;
 }
 
 export interface CreateReportResponse {
@@ -71,24 +83,45 @@ export interface TownStateResponse {
   unlockedBlocks?: TownBlockRecord[];
   billboards?: ActiveBillboardSlot[];
   districtOnlineCounts?: Partial<Record<DistrictId, number>>;
+  features?: FeatureFlags;
 }
 
 export class ApiError extends Error {
   public readonly status: number;
+  public readonly reason?: string;
+  public readonly expiresAt?: string | null;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    details?: { reason?: string; expiresAt?: string | null },
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.reason = details?.reason;
+    this.expiresAt = details?.expiresAt;
   }
 }
 
-async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+async function parseErrorDetails(
+  response: Response,
+  fallback: string,
+): Promise<{ message: string; reason?: string; expiresAt?: string | null }> {
   try {
-    const data = (await response.json()) as { error?: string; message?: string };
-    return data.error || data.message || fallback;
+    const data = (await response.json()) as {
+      error?: string;
+      message?: string;
+      reason?: string;
+      expiresAt?: string | null;
+    };
+    return {
+      message: data.error || data.message || fallback,
+      reason: data.reason,
+      expiresAt: data.expiresAt,
+    };
   } catch {
-    return fallback;
+    return { message: fallback };
   }
 }
 
@@ -99,8 +132,11 @@ async function apiFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const msg = await parseErrorMessage(response, `Erro na requisição (HTTP ${response.status})`);
-    throw new ApiError(msg, response.status);
+    const details = await parseErrorDetails(
+      response,
+      `Erro na requisição (HTTP ${response.status})`,
+    );
+    throw new ApiError(details.message, response.status, details);
   }
 
   return (await response.json()) as T;
@@ -150,6 +186,15 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return apiFetchJson<HealthResponse>('/api/health', { signal });
 }
 
+export async function fetchGuestSession(signal?: AbortSignal): Promise<GuestSessionResponse> {
+  return apiFetchJson<GuestSessionResponse>('/api/session/guest', { signal });
+}
+
+export async function fetchFeatures(signal?: AbortSignal): Promise<FeatureFlags> {
+  const data = await apiFetchJson<{ features: FeatureFlags }>('/api/features', { signal });
+  return data.features;
+}
+
 export async function fetchTownState(signal?: AbortSignal): Promise<TownStateResponse> {
   return apiFetchJson<TownStateResponse>('/api/town/state', { signal });
 }
@@ -186,11 +231,11 @@ export async function fetchPublicStoreBySlug(
     return null;
   }
   if (!response.ok) {
-    const msg = await parseErrorMessage(
+    const details = await parseErrorDetails(
       response,
       `Falha ao carregar loja "${slug}" (HTTP ${response.status})`,
     );
-    throw new ApiError(msg, response.status);
+    throw new ApiError(details.message, response.status, details);
   }
 
   const data = (await response.json()) as PublicStoreDetail | { store: PublicStoreDetail };
@@ -213,27 +258,27 @@ function extractBlockedKeys(payload: unknown): string[] {
   return [];
 }
 
-export async function fetchBlocks(actorKey: string, signal?: AbortSignal): Promise<string[]> {
-  const data = await apiFetchJson<unknown>(`/api/blocks?actorKey=${encodeURIComponent(actorKey)}`, {
+export async function fetchBlocks(signal?: AbortSignal): Promise<string[]> {
+  const data = await apiFetchJson<unknown>('/api/blocks', {
     signal,
   });
   return extractBlockedKeys(data);
 }
 
-export async function createBlock(blockerKey: string, blockedKey: string): Promise<string[]> {
+export async function createBlock(blockedKey: string): Promise<string[]> {
   const data = await apiFetchJson<unknown>('/api/blocks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ blockerKey, blockedKey }),
+    body: JSON.stringify({ blockedKey }),
   });
   return extractBlockedKeys(data);
 }
 
-export async function deleteBlock(blockerKey: string, blockedKey: string): Promise<string[]> {
+export async function deleteBlock(blockedKey: string): Promise<string[]> {
   const data = await apiFetchJson<unknown>('/api/blocks', {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ blockerKey, blockedKey }),
+    body: JSON.stringify({ blockedKey }),
   });
   return extractBlockedKeys(data);
 }
@@ -497,14 +542,15 @@ export async function fetchAdminStores(signal?: AbortSignal): Promise<AdminStore
 
 export async function applyAdminStoreAction(
   storeId: string,
-  action: 'approve' | 'reject_pending_changes' | 'hide' | 'deactivate',
+  action: AdminStoreAction,
+  reason?: string,
 ): Promise<{ store: FounderStoreRecord }> {
   return apiFetchJson<{ store: FounderStoreRecord }>(
     `/api/admin/stores/${encodeURIComponent(storeId)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(reason ? { action, reason } : { action }),
     },
   );
 }
@@ -518,12 +564,33 @@ export async function fetchAdminReports(signal?: AbortSignal): Promise<AdminRepo
 
 export async function updateAdminReport(
   reportId: string,
-  status: 'hidden' | 'dismissed',
+  payload:
+    | 'hidden'
+    | 'dismissed'
+    | ({
+        status?: 'hidden' | 'dismissed';
+        targetActorKey?: string;
+      } & Partial<AdminReportActionInput>),
 ): Promise<{ ok?: boolean }> {
+  const body = typeof payload === 'string' ? { status: payload } : payload;
   return apiFetchJson<{ ok?: boolean }>(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(body),
+  });
+}
+
+export async function adminModerateTarget(input: {
+  targetActorKey?: string;
+  targetUserId?: string;
+  action: ModerationAction;
+  reason: string;
+  durationMinutes?: number;
+}): Promise<{ sanction: ModerationSanctionItem }> {
+  return apiFetchJson<{ sanction: ModerationSanctionItem }>('/api/admin/moderate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
   });
 }
 
@@ -534,7 +601,12 @@ export async function fetchAdminUsers(signal?: AbortSignal): Promise<AdminUserSu
 
 export async function updateAdminUser(
   userId: string,
-  input: { status?: UserStatus; maxStoresLimit?: number },
+  input: {
+    status?: UserStatus;
+    maxStoresLimit?: number;
+    reason?: string;
+    durationMinutes?: number;
+  },
 ): Promise<{ ok?: boolean }> {
   return apiFetchJson<{ ok?: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
     method: 'PATCH',

@@ -17,20 +17,26 @@ export function VoiceCallBar() {
   const [reportFeedback, setReportFeedback] = useState<string | null>(null);
   const [busyReport, setBusyReport] = useState(false);
 
-  const handleReportCall = async () => {
+  const handleReportCall = async (targetActorKey?: string, targetName?: string) => {
     if (!activeRoom || busyReport) return;
     setBusyReport(true);
     setReportFeedback(null);
     try {
       const names = activeRoom.participants.map((p) => p.displayName).join(', ');
       await createReport({
-        reporterKey: actorKey,
         targetType: 'voice_call',
         targetId: activeRoom.voiceRoomId,
+        ...(targetActorKey ? { targetActorKey } : {}),
         contextSnapshot: `Sala: ${activeRoom.roomLabel} (${activeRoom.voiceRoomId}) | Participantes: ${names} | Horário: ${new Date().toISOString()}`,
-        reason: 'Denúncia em conversa por voz (sem gravação de áudio)',
+        reason: targetName
+          ? `Denúncia contra ${targetName} em conversa por voz (sem gravação de áudio)`
+          : 'Denúncia em conversa por voz (sem gravação de áudio)',
       });
-      setReportFeedback('Denúncia da chamada registrada.');
+      setReportFeedback(
+        targetName
+          ? `Denúncia contra ${targetName} registrada.`
+          : 'Denúncia da chamada registrada.',
+      );
     } catch {
       setReportFeedback('Falha ao denunciar chamada.');
     } finally {
@@ -40,7 +46,7 @@ export function VoiceCallBar() {
 
   const handleBlockParticipant = async (targetActorKey: string) => {
     try {
-      const updated = await createBlock(actorKey, targetActorKey);
+      const updated = await createBlock(targetActorKey);
       setBlockedKeys(updated);
       voiceTransport.showNotice('Usuário bloqueado — voz e chat encerrados nos dois sentidos.');
     } catch {
@@ -146,6 +152,15 @@ export function VoiceCallBar() {
                         title="Bloquear e encerrar voz"
                       >
                         Bloquear
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyReport}
+                        onClick={() => void handleReportCall(p.actorKey, p.displayName)}
+                        className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-200 hover:border-amber-400 disabled:opacity-50"
+                        title={`Denunciar ${p.displayName}`}
+                      >
+                        Denunciar
                       </button>
                     </>
                   ) : null}

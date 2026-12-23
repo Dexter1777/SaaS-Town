@@ -1,5 +1,7 @@
 import type {
+  AdminReportAction,
   AdminReportItem,
+  AdminStoreAction,
   AdminStoreReviewItem,
   AdminUserSummary,
   PlazaEventItem,
@@ -39,6 +41,14 @@ export function AdminPanelModal() {
   const [evCategory, setEvCategory] = useState('Demo Day');
   const [evStartsAt, setEvStartsAt] = useState('');
   const [evRecurrence, setEvRecurrence] = useState('');
+  const [rejectingStoreId, setRejectingStoreId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [reportReasons, setReportReasons] = useState<Record<string, string>>({});
+  const [reportDurations, setReportDurations] = useState<Record<string, number>>({});
+  const [reportTargetKeys, setReportTargetKeys] = useState<Record<string, string>>({});
+  const [suspendingUserId, setSuspendingUserId] = useState<string | null>(null);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [suspendDuration, setSuspendDuration] = useState<number>(1440);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -71,19 +81,26 @@ export function AdminPanelModal() {
     return null;
   }
 
-  const handleStoreAction = async (
-    storeId: string,
-    action: 'approve' | 'reject_pending_changes' | 'hide' | 'deactivate',
-  ) => {
+  const handleStoreAction = async (storeId: string, action: AdminStoreAction, reason?: string) => {
+    if (action === 'reject' && (!reason || reason.trim().length < 3)) {
+      setErrorMsg('Informe o motivo da rejeição (mínimo 3 caracteres).');
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await applyAdminStoreAction(storeId, action);
+      await applyAdminStoreAction(storeId, action, reason?.trim());
       const town = await fetchTownState().catch(() => null);
       if (town) applyTownState(town);
       socketClient.notifyTownStoresChanged();
-      setFeedback(`Ação "${action}" aplicada com sucesso.`);
+      if (action === 'reject') {
+        setRejectingStoreId(null);
+        setRejectReason('');
+        setFeedback('Loja rejeitada, lote liberado e dono notificado por e-mail.');
+      } else {
+        setFeedback(`Ação "${action}" aplicada com sucesso.`);
+      }
       await loadAll();
     } catch (err: unknown) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao executar ação na loja.');
@@ -92,13 +109,45 @@ export function AdminPanelModal() {
     }
   };
 
-  const handleReportAction = async (reportId: string, status: 'hidden' | 'dismissed') => {
+  const handleReportAction = async (report: AdminReportItem, action: AdminReportAction) => {
+    const customReason = (reportReasons[report.id] ?? '').trim();
+    const effectiveReason = customReason || report.reason;
+    const durationMinutes = reportDurations[report.id] ?? 1440;
+    const manualTargetKey = (reportTargetKeys[report.id] ?? '').trim();
+    const resolvedTargetKey = report.targetActorKey || manualTargetKey;
+
+    if (
+      (action === 'kick' || action === 'suspend') &&
+      report.targetType === 'voice_call' &&
+      !resolvedTargetKey
+    ) {
+      setErrorMsg(
+        'Informe o ID/actorKey do participante alvo antes de expulsar ou suspender nesta denúncia de voz.',
+      );
+      return;
+    }
+
     setBusy(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await updateAdminReport(reportId, status);
-      setFeedback(`Denúncia marcada como "${status}".`);
+      await updateAdminReport(report.id, {
+        action,
+        ...(action === 'kick' || action === 'suspend' ? { reason: effectiveReason } : {}),
+        ...(action === 'suspend' ? { durationMinutes } : {}),
+        ...(report.targetType === 'voice_call' && manualTargetKey
+          ? { targetActorKey: manualTargetKey }
+          : {}),
+      });
+      setFeedback(
+        action === 'kick'
+          ? 'Usuário expulso e denúncia encerrada.'
+          : action === 'suspend'
+            ? 'Suspensão temporária aplicada e denúncia encerrada.'
+            : action === 'hide'
+              ? 'Alvo ocultado e denúncia encerrada.'
+              : 'Denúncia dispensada.',
+      );
       await loadAll();
     } catch (err: unknown) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao atualizar denúncia.');
@@ -107,12 +156,25 @@ export function AdminPanelModal() {
     }
   };
 
-  const handleUserStatus = async (userId: string, status: 'active' | 'suspended') => {
+  const handleUserStatus = async (
+    userId: string,
+    status: 'active' | 'suspended',
+    reason?: string,
+    durationMinutes?: number,
+  ) => {
     setBusy(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await updateAdminUser(userId, { status });
+      await updateAdminUser(userId, {
+        status,
+        ...(status === 'suspended' && reason?.trim() ? { reason: reason.trim() } : {}),
+        ...(status === 'suspended' && durationMinutes && durationMinutes > 0
+          ? { durationMinutes }
+          : {}),
+      });
+      setSuspendingUserId(null);
+      setSuspendReason('');
       setFeedback(`Status da conta alterado para "${status}".`);
       await loadAll();
     } catch (err: unknown) {
@@ -254,72 +316,132 @@ export function AdminPanelModal() {
 
         {tab === 'stores' ? (
           <div className="mt-4 space-y-3">
-            {stores.map((store) => (
-              <div
-                key={store.id}
-                className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-white">{store.name}</span>
-                    <span className="ml-2 font-mono text-slate-400">/{store.slug}</span>
-                    <span className="ml-2 text-slate-400">
-                      (Lote {store.lotIndex !== null ? store.lotIndex + 1 : '—'})
+            <div
+              role="note"
+              className="rounded-xl border border-amber-500/50 bg-amber-950/35 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100"
+            >
+              <strong>Atenção:</strong> o SaaS Town não verifica posse do domínio informado —
+              confira o site e a legitimidade antes de aprovar.
+            </div>
+
+            {stores.map((store) => {
+              const isRejecting = rejectingStoreId === store.id;
+              return (
+                <div
+                  key={store.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-white">{store.name}</span>
+                      <span className="ml-2 font-mono text-slate-400">/{store.slug}</span>
+                      <span className="ml-2 text-slate-400">
+                        (Lote {store.lotIndex !== null ? store.lotIndex + 1 : '—'})
+                      </span>
+                    </div>
+                    <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-200">
+                      {store.status}
                     </span>
                   </div>
-                  <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-200">
-                    {store.status}
-                  </span>
-                </div>
 
-                <p className="mt-1 text-slate-400">
-                  Owner: {store.ownerDisplayName} ({store.ownerEmail}) · Site: {store.websiteUrl}
-                </p>
+                  <p className="mt-1 break-words text-slate-400">
+                    Owner: {store.ownerDisplayName} ({store.ownerEmail}) · Site: {store.websiteUrl}
+                  </p>
 
-                {store.pendingChanges ? (
-                  <pre className="mt-2 overflow-x-auto rounded-lg border border-amber-500/40 bg-amber-950/20 p-2 font-mono text-[11px] text-amber-200">
-                    Alterações pendentes: {JSON.stringify(store.pendingChanges)}
-                  </pre>
-                ) : null}
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStoreAction(store.id, 'approve')}
-                    className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    Aprovar
-                  </button>
                   {store.pendingChanges ? (
+                    <pre className="mt-2 overflow-x-auto rounded-lg border border-amber-500/40 bg-amber-950/20 p-2 font-mono text-[11px] text-amber-200">
+                      Alterações pendentes: {JSON.stringify(store.pendingChanges)}
+                    </pre>
+                  ) : null}
+
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleStoreAction(store.id, 'reject_pending_changes')}
-                      className="rounded-lg border border-amber-500/50 px-3 py-1 text-amber-200 hover:border-amber-400"
+                      onClick={() => void handleStoreAction(store.id, 'approve')}
+                      className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      Rejeitar alterações
+                      Aprovar
                     </button>
+                    {store.status === 'pending' ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setRejectingStoreId(isRejecting ? null : store.id);
+                          setRejectReason('');
+                        }}
+                        className="rounded-lg border border-rose-500/60 bg-rose-950/30 px-3 py-1 font-semibold text-rose-200 hover:border-rose-400"
+                      >
+                        Rejeitar loja
+                      </button>
+                    ) : null}
+                    {store.pendingChanges ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleStoreAction(store.id, 'reject_pending_changes')}
+                        className="rounded-lg border border-amber-500/50 px-3 py-1 text-amber-200 hover:border-amber-400"
+                      >
+                        Rejeitar alterações
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleStoreAction(store.id, 'hide')}
+                      className="rounded-lg border border-slate-700 px-3 py-1 text-slate-200 hover:border-slate-500"
+                    >
+                      Ocultar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleStoreAction(store.id, 'deactivate')}
+                      className="rounded-lg border border-rose-500/40 px-3 py-1 text-rose-200 hover:border-rose-400"
+                    >
+                      Desativar
+                    </button>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="mt-3 space-y-2 rounded-lg border border-rose-500/40 bg-rose-950/20 p-3">
+                      <p className="text-[11px] text-rose-100">
+                        O lote será liberado imediatamente e o dono será notificado por e-mail.
+                      </p>
+                      <input
+                        type="text"
+                        value={rejectReason}
+                        onChange={(event) => setRejectReason(event.target.value)}
+                        placeholder="Motivo obrigatório da rejeição..."
+                        aria-label="Motivo da rejeição"
+                        className="w-full rounded-lg border border-rose-500/40 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-rose-400 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || rejectReason.trim().length < 3}
+                          onClick={() => void handleStoreAction(store.id, 'reject', rejectReason)}
+                          className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                        >
+                          Confirmar rejeição
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingStoreId(null);
+                            setRejectReason('');
+                          }}
+                          className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
                   ) : null}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStoreAction(store.id, 'hide')}
-                    className="rounded-lg border border-slate-700 px-3 py-1 text-slate-200 hover:border-slate-500"
-                  >
-                    Ocultar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStoreAction(store.id, 'deactivate')}
-                    className="rounded-lg border border-rose-500/40 px-3 py-1 text-rose-200 hover:border-rose-400"
-                  >
-                    Desativar
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 
@@ -328,83 +450,223 @@ export function AdminPanelModal() {
             {reports.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-400">Nenhuma denúncia na fila.</p>
             ) : (
-              reports.map((report) => (
-                <div
-                  key={report.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">
-                      {report.targetType} · {report.targetId}
-                    </span>
-                    <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-300">
-                      {report.status}
-                    </span>
+              reports.map((report) => {
+                const isPersonTarget =
+                  report.targetType === 'user' ||
+                  report.targetType === 'chat_message' ||
+                  report.targetType === 'voice_call';
+                return (
+                  <div
+                    key={report.id}
+                    className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="break-words font-semibold text-white">
+                        {report.targetType} · {report.targetId}
+                      </span>
+                      <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-300">
+                        {report.resolutionAction
+                          ? `${report.status} (${report.resolutionAction})`
+                          : report.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-slate-300">Motivo: {report.reason}</p>
+                    <p className="mt-1 break-words text-slate-400">
+                      Contexto: {report.contextSnapshot}
+                    </p>
+                    {isPersonTarget ? (
+                      <div className="mt-2.5 space-y-2">
+                        {report.targetType === 'voice_call' && !report.targetActorKey ? (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-950/25 p-2">
+                            <p className="mb-1 text-[11px] text-amber-200">
+                              Esta denúncia de chamada não identificou um participante específico.
+                              Informe o ID/actorKey do alvo para expulsar ou suspender:
+                            </p>
+                            <input
+                              type="text"
+                              value={reportTargetKeys[report.id] ?? ''}
+                              onChange={(event) =>
+                                setReportTargetKeys((prev) => ({
+                                  ...prev,
+                                  [report.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Ex.: guest:... ou userId"
+                              aria-label={`ID/actorKey do alvo para ${report.id}`}
+                              className="w-full rounded-lg border border-amber-500/40 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+                            />
+                          </div>
+                        ) : null}
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            type="text"
+                            value={reportReasons[report.id] ?? ''}
+                            onChange={(event) =>
+                              setReportReasons((prev) => ({
+                                ...prev,
+                                [report.id]: event.target.value,
+                              }))
+                            }
+                            placeholder="Motivo da ação (opcional, usa o relato se vazio)"
+                            aria-label={`Motivo da moderação para ${report.id}`}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <select
+                            aria-label={`Duração da suspensão para ${report.id}`}
+                            value={reportDurations[report.id] ?? 1440}
+                            onChange={(event) =>
+                              setReportDurations((prev) => ({
+                                ...prev,
+                                [report.id]: Number(event.target.value),
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                          >
+                            <option value={60}>Suspender por 1 hora</option>
+                            <option value={1440}>Suspender por 24 horas</option>
+                            <option value={10080}>Suspender por 7 dias</option>
+                          </select>
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {isPersonTarget ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleReportAction(report, 'kick')}
+                            className="rounded-lg bg-amber-500 px-3 py-1 font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                          >
+                            Expulsar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleReportAction(report, 'suspend')}
+                            className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                          >
+                            Suspender temporariamente
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleReportAction(report, 'hide')}
+                          className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                        >
+                          Ocultar alvo
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReportAction(report, 'dismiss')}
+                        className="rounded-lg border border-slate-700 px-3 py-1 text-slate-200 hover:border-slate-500"
+                      >
+                        Dispensar
+                      </button>
+                    </div>
                   </div>
-                  <p className="mt-1 text-slate-300">Motivo: {report.reason}</p>
-                  <p className="mt-1 text-slate-400">Contexto: {report.contextSnapshot}</p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleReportAction(report.id, 'hidden')}
-                      className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400"
-                    >
-                      Ocultar alvo
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleReportAction(report.id, 'dismissed')}
-                      className="rounded-lg border border-slate-700 px-3 py-1 text-slate-200 hover:border-slate-500"
-                    >
-                      Dispensar
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         ) : null}
 
         {tab === 'users' ? (
           <div className="mt-4 space-y-2.5">
-            {users.map((user) => (
-              <div
-                key={user.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-xs"
-              >
-                <div>
-                  <p className="font-semibold text-white">
-                    {user.displayName}{' '}
-                    <span className="font-normal text-slate-400">({user.email})</span>
-                  </p>
-                  <p className="mt-0.5 text-slate-400">
-                    Role: {user.role} · Verificado: {user.emailVerified ? 'sim' : 'não'} · Lojas:{' '}
-                    {user.storeCount} · Status: {user.status}
-                  </p>
+            {users.map((user) => {
+              const isSuspending = suspendingUserId === user.id;
+              return (
+                <div
+                  key={user.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="break-words font-semibold text-white">
+                        {user.displayName}{' '}
+                        <span className="font-normal text-slate-400">({user.email})</span>
+                      </p>
+                      <p className="mt-0.5 text-slate-400">
+                        Role: {user.role} · Verificado: {user.emailVerified ? 'sim' : 'não'} ·
+                        Lojas: {user.storeCount} · Status: {user.status}
+                      </p>
+                    </div>
+                    {user.role !== 'admin' ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          if (user.status === 'active') {
+                            setSuspendingUserId(isSuspending ? null : user.id);
+                            setSuspendReason('');
+                          } else {
+                            void handleUserStatus(user.id, 'active');
+                          }
+                        }}
+                        className={`rounded-lg border px-3 py-1 font-semibold ${
+                          user.status === 'active'
+                            ? 'border-rose-500/40 text-rose-200 hover:border-rose-400'
+                            : 'border-emerald-500/40 text-emerald-200 hover:border-emerald-400'
+                        }`}
+                      >
+                        {user.status === 'active' ? 'Suspender' : 'Reativar'}
+                      </button>
+                    ) : null}
+                  </div>
+                  {isSuspending ? (
+                    <div className="mt-2.5 space-y-2 rounded-lg border border-rose-500/35 bg-rose-950/20 p-2.5">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={suspendReason}
+                          onChange={(event) => setSuspendReason(event.target.value)}
+                          placeholder="Motivo da suspensão (opcional)"
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <select
+                          value={suspendDuration}
+                          onChange={(event) => setSuspendDuration(Number(event.target.value))}
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                        >
+                          <option value={0}>Por tempo indeterminado</option>
+                          <option value={60}>1 hora</option>
+                          <option value={1440}>24 horas</option>
+                          <option value={10080}>7 dias</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void handleUserStatus(
+                              user.id,
+                              'suspended',
+                              suspendReason,
+                              suspendDuration,
+                            )
+                          }
+                          className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400"
+                        >
+                          Confirmar suspensão
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSuspendingUserId(null)}
+                          className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
-                {user.role !== 'admin' ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleUserStatus(
-                        user.id,
-                        user.status === 'active' ? 'suspended' : 'active',
-                      )
-                    }
-                    className={`rounded-lg border px-3 py-1 font-semibold ${
-                      user.status === 'active'
-                        ? 'border-rose-500/40 text-rose-200 hover:border-rose-400'
-                        : 'border-emerald-500/40 text-emerald-200 hover:border-emerald-400'
-                    }`}
-                  >
-                    {user.status === 'active' ? 'Suspender' : 'Reativar'}
-                  </button>
-                ) : null}
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 

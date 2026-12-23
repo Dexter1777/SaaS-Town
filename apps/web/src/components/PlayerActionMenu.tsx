@@ -16,8 +16,8 @@ export function PlayerActionMenu() {
   const selectedTarget = useChatStore((state) => state.selectedTarget);
   const closeTargetMenu = useChatStore((state) => state.closeTargetMenu);
 
-  const actorKey = useSessionStore((state) => state.actorKey);
   const authUser = useSessionStore((state) => state.authUser);
+  const features = useSessionStore((state) => state.features);
   const openModal = useSessionStore((state) => state.openModal);
   const blockedKeys = useSessionStore((state) => state.blockedKeys);
   const mutedKeys = useSessionStore((state) => state.mutedKeys);
@@ -56,11 +56,11 @@ export function PlayerActionMenu() {
     setFeedback(null);
     try {
       if (isBlocked) {
-        const updated = await deleteBlock(actorKey, targetUserKey);
+        const updated = await deleteBlock(targetUserKey);
         setBlockedKeys(updated);
         setFeedback('Usuário desbloqueado nos dois sentidos.');
       } else {
-        const updated = await createBlock(actorKey, targetUserKey);
+        const updated = await createBlock(targetUserKey);
         setBlockedKeys(updated);
         setFeedback('Usuário bloqueado: chat e balões ocultos nos dois sentidos.');
       }
@@ -102,7 +102,6 @@ export function PlayerActionMenu() {
 
     try {
       await createReport({
-        reporterKey: actorKey,
         targetType,
         targetId,
         contextSnapshot,
@@ -166,27 +165,33 @@ export function PlayerActionMenu() {
 
         {!isStore && !isReportMode ? (
           <div className="mt-4 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!targetUserKey) return;
-                if (!authUser) {
-                  resetAndClose();
-                  openModal('auth', { authMode: 'login' });
-                  voiceTransport.showNotice('Entre na sua conta para convidar alguém para voz.');
-                  return;
-                }
-                const callId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-                voiceTransport.invite(streetVoiceRoomId(callId), targetUserKey);
-                setFeedback(
-                  `Convite de voz enviado para ${selectedTarget.displayName}. O microfone só abre após aceite.`,
-                );
-              }}
-              className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2.5 text-left text-xs font-medium text-emerald-100 hover:border-emerald-400"
-            >
-              <span>🎤 Convidar para voz</span>
-              <span className="text-emerald-300/80">100% consentida</span>
-            </button>
+            {features.streetVoice ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!targetUserKey) return;
+                  if (!authUser) {
+                    resetAndClose();
+                    openModal('auth', { authMode: 'login' });
+                    voiceTransport.showNotice('Entre na sua conta para convidar alguém para voz.');
+                    return;
+                  }
+                  if (!authUser.emailVerified) {
+                    setFeedback('Verifique seu e-mail para conversar por voz.');
+                    return;
+                  }
+                  const callId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+                  voiceTransport.invite(streetVoiceRoomId(callId), targetUserKey);
+                  setFeedback(
+                    `Convite de voz enviado para ${selectedTarget.displayName}. O microfone só abre após aceite.`,
+                  );
+                }}
+                className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2.5 text-left text-xs font-medium text-emerald-100 hover:border-emerald-400"
+              >
+                <span>🎤 Convidar para voz</span>
+                <span className="text-emerald-300/80">100% consentida</span>
+              </button>
+            ) : null}
 
             <button
               type="button"
