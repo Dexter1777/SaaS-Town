@@ -1,4 +1,5 @@
 export * from './authTypes.js';
+export * from './communityTypes.js';
 export * from './constants.js';
 export * from './founderTypes.js';
 export * from './interiorLayout.js';

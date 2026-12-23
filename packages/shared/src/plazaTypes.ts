@@ -1,3 +1,5 @@
+import type { CommunityTopic, HelpRequestKind, HelpRequestStatus } from './communityTypes.js';
+
 export interface PlazaRequestReplyItem {
   id: string;
   requestId: string;
@@ -8,6 +10,9 @@ export interface PlazaRequestReplyItem {
   storeName: string | null;
   message: string;
   createdAt: string;
+  isHelpful: boolean;
+  markedHelpfulAt: string | null;
+  authorHelpfulCount?: number;
 }
 
 export interface PlazaRequestItem {
@@ -17,6 +22,10 @@ export interface PlazaRequestItem {
   title: string;
   description: string;
   category: string | null;
+  kind: HelpRequestKind;
+  topic: CommunityTopic;
+  status: HelpRequestStatus;
+  helpfulReplyId: string | null;
   createdAt: string;
   replies: PlazaRequestReplyItem[];
 }
@@ -25,6 +34,8 @@ export interface CreatePlazaRequestInput {
   title: string;
   description: string;
   category?: string | null;
+  kind?: HelpRequestKind;
+  topic?: CommunityTopic;
 }
 
 export interface CreatePlazaReplyInput {

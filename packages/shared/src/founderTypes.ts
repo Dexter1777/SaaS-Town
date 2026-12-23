@@ -1,4 +1,5 @@
 import type { UserRole, UserStatus } from './authTypes.js';
+import type { StorePresentationFields } from './communityTypes.js';
 import {
   BILLBOARD_NEW_STORE_WEIGHT,
   NEW_STORE_BADGE_DAYS,
@@ -10,14 +11,14 @@ export type StoreStatus = 'pending' | 'approved' | 'hidden' | 'inactive';
 
 export type StoreProfileTag = (typeof STORE_PROFILE_TAGS)[number];
 
-export interface StorePendingChanges {
+export interface StorePendingChanges extends StorePresentationFields {
   name?: string;
   logoUrl?: string | null;
   websiteUrl?: string;
   demoUrl?: string | null;
 }
 
-export interface CreateStoreInput {
+export interface CreateStoreInput extends StorePresentationFields {
   name: string;
   slug: string;
   streetId: string;
@@ -42,7 +43,7 @@ export type UpdateStoreInput = Partial<Omit<CreateStoreInput, 'slug' | 'streetId
  * DTO privado do founder (dono da loja) e administração.
  * Nunca deve ser retornado em rotas públicas de listagem ou detalhe de loja.
  */
-export interface FounderStoreRecord {
+export interface FounderStoreRecord extends StorePresentationFields {
   id: string;
   ownerId: string;
   slug: string;

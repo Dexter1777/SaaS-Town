@@ -1,3 +1,4 @@
+import type { CommunityTopic } from './communityTypes.js';
 import type { FounderStoreRecord, QuestionLeadKind, QuestionLeadStatus } from './founderTypes.js';
 import type { AvatarSkinId, ReportTargetType } from './types.js';
 
@@ -17,6 +18,9 @@ export interface AuthUser {
   skin: AvatarSkinId;
   intentTag: string;
   createdAt: string;
+  offerTopics?: CommunityTopic[];
+  needTopics?: CommunityTopic[];
+  helpfulRepliesCount?: number;
 }
 
 export interface RegisterInput {

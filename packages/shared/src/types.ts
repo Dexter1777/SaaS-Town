@@ -1,3 +1,4 @@
+import type { CommunityTopic, StorePresentationFields } from './communityTypes.js';
 import type { AVATAR_SKIN_IDS, STREET_ROOM_ID } from './constants.js';
 import type { VoiceRoomId } from './voiceTypes.js';
 
@@ -238,6 +239,9 @@ export interface PlayerSnapshot extends PlayerProfile {
   roomId: RoomId;
   /** Papel atribuído exclusivamente pelo servidor; nunca aceito do cliente. */
   serverRole?: 'admin' | 'member' | null;
+  offerTopics?: CommunityTopic[];
+  needTopics?: CommunityTopic[];
+  helpfulRepliesCount?: number;
 }
 
 export interface ChatMessagePayload {
@@ -258,7 +262,7 @@ export type ReportTargetType =
  * DTOs públicos de loja (Regra 3):
  * Nunca expõem `couponCode`, `coupon_code`, leads ou e-mails.
  */
-export interface PublicStoreSummary {
+export interface PublicStoreSummary extends StorePresentationFields {
   id?: string;
   slug: string;
   name: string;

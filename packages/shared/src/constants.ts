@@ -118,3 +118,53 @@ export const DEFAULT_FEATURE_FLAGS = {
   privateLeads: false,
   conversionMetrics: false,
 } as const;
+
+export const COMMUNITY_TOPICS = [
+  'marketing',
+  'vendas',
+  'seguranca',
+  'produto',
+  'codigo',
+  'design',
+  'juridico',
+  'financas',
+  'parcerias',
+  'outros',
+] as const;
+
+export const COMMUNITY_TOPIC_LABELS: Record<(typeof COMMUNITY_TOPICS)[number], string> = {
+  marketing: 'Marketing',
+  vendas: 'Vendas',
+  seguranca: 'Segurança',
+  produto: 'Produto',
+  codigo: 'Código',
+  design: 'Design',
+  juridico: 'Jurídico',
+  financas: 'Finanças',
+  parcerias: 'Parcerias',
+  outros: 'Outros',
+};
+
+export const MAX_TOPICS_PER_KIND = 3;
+
+export const HELP_REQUEST_KINDS = ['duvida', 'feedback', 'parceria', 'procurando'] as const;
+
+export const HELP_REQUEST_KIND_LABELS: Record<(typeof HELP_REQUEST_KINDS)[number], string> = {
+  duvida: 'Dúvida',
+  feedback: 'Feedback',
+  parceria: 'Parceria',
+  procurando: 'Procurando',
+};
+
+export const PRODUCT_STAGES = ['ideia', 'mvp', 'beta', 'producao', 'escala'] as const;
+
+export const PRODUCT_STAGE_LABELS: Record<(typeof PRODUCT_STAGES)[number], string> = {
+  ideia: 'Ideia',
+  mvp: 'MVP',
+  beta: 'Beta',
+  producao: 'Em produção',
+  escala: 'Em escala',
+};
+
+export const STORE_PRESENTATION_LONG_MAX = 400;
+export const STORE_PRESENTATION_PARTNERSHIP_MAX = 300;
