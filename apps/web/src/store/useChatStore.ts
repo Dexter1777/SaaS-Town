@@ -1,4 +1,9 @@
-import type { AvatarSkinId, ChatMessagePayload, InteriorHotspotKind } from '@saas-town/shared';
+import type {
+  AvatarSkinId,
+  ChatMessagePayload,
+  CommunityTopic,
+  InteriorHotspotKind,
+} from '@saas-town/shared';
 import { create } from 'zustand';
 
 const MAX_LOCAL_MESSAGES = 100;
@@ -11,6 +16,9 @@ export type SelectedActionTarget =
       skin?: AvatarSkinId;
       messageId?: string;
       messageText?: string;
+      offerTopics?: CommunityTopic[];
+      needTopics?: CommunityTopic[];
+      helpfulRepliesCount?: number;
     }
   | {
       type: 'store';

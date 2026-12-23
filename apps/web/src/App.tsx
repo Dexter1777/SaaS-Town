@@ -7,6 +7,7 @@ import { ChatBar } from './components/ChatBar.js';
 import { CreateStoreModal } from './components/CreateStoreModal.js';
 import { FounderDashboardModal } from './components/FounderDashboardModal.js';
 import { GuestEntryModal } from './components/GuestEntryModal.js';
+import { HelpFinderModal } from './components/HelpFinderModal.js';
 import { MinimapPanel } from './components/MinimapPanel.js';
 import { OutdoorCardModal } from './components/OutdoorCardModal.js';
 import { PlayerActionMenu } from './components/PlayerActionMenu.js';
@@ -184,6 +185,14 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
 
             <button
               type="button"
+              onClick={() => openModal('help_finder')}
+              className="rounded-full border border-emerald-400/60 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-100 shadow-lg backdrop-blur-sm transition hover:border-emerald-300 hover:bg-emerald-900/70"
+            >
+              Ajuda
+            </button>
+
+            <button
+              type="button"
               onClick={() => openModal('plaza_requests')}
               className="hidden rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-sm transition hover:border-sky-400 hover:text-white sm:inline-flex"
             >
@@ -312,6 +321,7 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       <VoiceZoneModal />
       <PlazaRequestsModal />
       <PlazaEventsModal />
+      <HelpFinderModal />
       <AuthModal />
       <AccountPrivacyModal />
       <CreateStoreModal />

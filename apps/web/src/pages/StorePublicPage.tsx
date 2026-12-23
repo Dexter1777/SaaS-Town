@@ -1,6 +1,7 @@
 import {
   isSafeHttpUrl,
   isStoreRecentlyApproved,
+  PRODUCT_STAGE_LABELS,
   type PublicStoreDetail,
   type PublicStoreQuestion,
 } from '@saas-town/shared';
@@ -223,6 +224,54 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                   ))}
                 </ul>
               </section>
+
+              {store.productStage ||
+              store.whatILearned ||
+              store.whereImStuck ||
+              store.partnershipOffer ||
+              store.partnershipSeek ? (
+                <section
+                  aria-labelledby="presentation-heading"
+                  className="mt-6 space-y-3 rounded-xl border border-emerald-500/35 bg-slate-950/70 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                      id="presentation-heading"
+                      className="text-xs font-bold text-emerald-300 uppercase"
+                    >
+                      Apresentação para a Comunidade
+                    </h2>
+                    {store.productStage ? (
+                      <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
+                        {PRODUCT_STAGE_LABELS[store.productStage]}
+                      </span>
+                    ) : null}
+                  </div>
+                  {store.whatILearned ? (
+                    <div className="text-sm text-slate-200">
+                      <strong className="text-white">O que aprendi:</strong> {store.whatILearned}
+                    </div>
+                  ) : null}
+                  {store.whereImStuck ? (
+                    <div className="text-sm text-slate-200">
+                      <strong className="text-white">Onde estou travado:</strong>{' '}
+                      {store.whereImStuck}
+                    </div>
+                  ) : null}
+                  {store.partnershipOffer ? (
+                    <div className="text-sm text-slate-200">
+                      <strong className="text-white">Parcerias (oferece):</strong>{' '}
+                      {store.partnershipOffer}
+                    </div>
+                  ) : null}
+                  {store.partnershipSeek ? (
+                    <div className="text-sm text-slate-200">
+                      <strong className="text-white">Parcerias (procura):</strong>{' '}
+                      {store.partnershipSeek}
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
 
               {features.coupons && store.couponDescription ? (
                 <section

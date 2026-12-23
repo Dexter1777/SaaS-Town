@@ -1,11 +1,19 @@
-import { CONSENT_POLICY_VERSION } from '@saas-town/shared';
-import { useState } from 'react';
+import {
+  COMMUNITY_TOPIC_LABELS,
+  COMMUNITY_TOPICS,
+  CONSENT_POLICY_VERSION,
+  type CommunityTopic,
+  MAX_TOPICS_PER_KIND,
+} from '@saas-town/shared';
+import { useEffect, useState } from 'react';
 import {
   ApiError,
   deleteMyAccount,
   exportMyData,
   fetchTownState,
+  fetchUserTopics,
   logoutAccount,
+  updateUserTopics,
 } from '../network/apiClient.js';
 import { socketClient } from '../network/socketClient.js';
 import { navigate } from '../router.js';
@@ -24,10 +32,76 @@ export function AccountPrivacyModal() {
   const [confirmWord, setConfirmWord] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [offerTopics, setOfferTopics] = useState<CommunityTopic[]>(authUser?.offerTopics ?? []);
+  const [needTopics, setNeedTopics] = useState<CommunityTopic[]>(authUser?.needTopics ?? []);
+  const [helpfulCount, setHelpfulCount] = useState<number>(authUser?.helpfulRepliesCount ?? 0);
+  const [savingTopics, setSavingTopics] = useState(false);
+
+  useEffect(() => {
+    if (activeModal !== 'account' || !authUser) {
+      return;
+    }
+    const controller = new AbortController();
+    setOfferTopics(authUser.offerTopics ?? []);
+    setNeedTopics(authUser.needTopics ?? []);
+    setHelpfulCount(authUser.helpfulRepliesCount ?? 0);
+
+    fetchUserTopics(controller.signal)
+      .then((res) => {
+        setOfferTopics(res.offer);
+        setNeedTopics(res.need);
+        setHelpfulCount(res.helpfulRepliesCount);
+      })
+      .catch(() => {
+        // Mantém estado local atual
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeModal, authUser]);
 
   if (activeModal !== 'account' || !authUser) {
     return null;
   }
+
+  const toggleTopic = (kind: 'offer' | 'need', topic: CommunityTopic) => {
+    const current = kind === 'offer' ? offerTopics : needTopics;
+    const setter = kind === 'offer' ? setOfferTopics : setNeedTopics;
+    if (current.includes(topic)) {
+      setter(current.filter((item) => item !== topic));
+      return;
+    }
+    if (current.length >= MAX_TOPICS_PER_KIND) {
+      setErrorMsg(`Você pode escolher no máximo ${MAX_TOPICS_PER_KIND} temas em cada lista.`);
+      return;
+    }
+    setErrorMsg(null);
+    setter([...current, topic]);
+  };
+
+  const handleSaveTopics = async () => {
+    setSavingTopics(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const saved = await updateUserTopics({ offer: offerTopics, need: needTopics });
+      setOfferTopics(saved.offer);
+      setNeedTopics(saved.need);
+      setHelpfulCount(saved.helpfulRepliesCount);
+      setAuthUser({
+        ...authUser,
+        offerTopics: saved.offer,
+        needTopics: saved.need,
+        helpfulRepliesCount: saved.helpfulRepliesCount,
+      });
+      setFeedback('Temas de ajuda mútua salvos com sucesso!');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível salvar seus temas.');
+    } finally {
+      setSavingTopics(false);
+    }
+  };
 
   const handleExport = async () => {
     setBusy(true);
@@ -100,7 +174,7 @@ export function AccountPrivacyModal() {
       aria-modal="true"
       aria-labelledby="account-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="account-modal-title" className="text-lg font-bold text-white">
@@ -142,6 +216,90 @@ export function AccountPrivacyModal() {
                 Verificar agora
               </button>
             )}
+          </div>
+
+          {/* Seção 1.1: Posso ajudar / Preciso de ajuda */}
+          <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-slate-950/75 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-emerald-200">
+                Posso ajudar / Preciso de ajuda
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {helpfulCount}{' '}
+                {helpfulCount === 1
+                  ? 'resposta marcada como útil'
+                  : 'respostas marcadas como úteis'}
+              </span>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium text-slate-300">
+                Posso ajudar ({offerTopics.length}/{MAX_TOPICS_PER_KIND})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {COMMUNITY_TOPICS.map((topic) => {
+                  const selected = offerTopics.includes(topic);
+                  const disabled = !selected && offerTopics.length >= MAX_TOPICS_PER_KIND;
+                  return (
+                    <button
+                      key={`offer-${topic}`}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleTopic('offer', topic)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                        selected
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                          : disabled
+                            ? 'border-slate-800 bg-slate-950 text-slate-500'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-500/60'
+                      }`}
+                    >
+                      {COMMUNITY_TOPIC_LABELS[topic]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium text-slate-300">
+                Preciso de ajuda ({needTopics.length}/{MAX_TOPICS_PER_KIND})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {COMMUNITY_TOPICS.map((topic) => {
+                  const selected = needTopics.includes(topic);
+                  const disabled = !selected && needTopics.length >= MAX_TOPICS_PER_KIND;
+                  return (
+                    <button
+                      key={`need-${topic}`}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleTopic('need', topic)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                        selected
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                          : disabled
+                            ? 'border-slate-800 bg-slate-950 text-slate-500'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500/60'
+                      }`}
+                    >
+                      {COMMUNITY_TOPIC_LABELS[topic]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={savingTopics}
+                onClick={() => void handleSaveTopics()}
+                className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {savingTopics ? 'Salvando...' : 'Salvar temas'}
+              </button>
+            </div>
           </div>
 
           {/* Nota de retenção LGPD */}

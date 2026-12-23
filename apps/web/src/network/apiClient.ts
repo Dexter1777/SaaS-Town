@@ -8,6 +8,7 @@ import {
   type AnalyticsEventType,
   type AuthMeResponse,
   type AuthUser,
+  type CommunityTopic,
   type CouponClaimResponse,
   type CreatePlazaEventInput,
   type CreatePlazaReplyInput,
@@ -19,10 +20,13 @@ import {
   type ForgotPasswordInput,
   type FounderStoreRecord,
   type HealthResponse,
+  type HelpRequestKind,
+  type HelpRequestStatus,
   LOGO_MAX_BYTES,
   type LoginInput,
   type ModerationAction,
   type ModerationSanctionItem,
+  type OnlineHelperItem,
   type PlazaEventItem,
   type PlazaRequestItem,
   type PlazaRequestReplyItem,
@@ -40,6 +44,7 @@ import {
   type UpdateStoreInput,
   type UserDataExport,
   type UserStatus,
+  type UserTopicsProfile,
   type VerifyEmailInput,
   type VoiceConfigResponse,
 } from '@saas-town/shared';
@@ -622,14 +627,85 @@ export async function fetchVoiceConfig(signal?: AbortSignal): Promise<VoiceConfi
 }
 
 export async function fetchPlazaRequests(
-  category?: string,
+  filters?:
+    | string
+    | { category?: string; kind?: HelpRequestKind; topic?: CommunityTopic; unanswered?: boolean },
   signal?: AbortSignal,
 ): Promise<PlazaRequestItem[]> {
-  const query = category?.trim() ? `?category=${encodeURIComponent(category.trim())}` : '';
+  const params = new URLSearchParams();
+  if (typeof filters === 'string') {
+    if (filters.trim()) {
+      params.set('category', filters.trim());
+    }
+  } else if (filters) {
+    if (filters.category?.trim()) params.set('category', filters.category.trim());
+    if (filters.kind) params.set('kind', filters.kind);
+    if (filters.topic) params.set('topic', filters.topic);
+    if (filters.unanswered) params.set('unanswered', 'true');
+  }
+  const qs = params.toString();
+  const query = qs ? `?${qs}` : '';
   const data = await apiFetchJson<{ requests: PlazaRequestItem[] }>(`/api/plaza/requests${query}`, {
     signal,
   });
   return data.requests;
+}
+
+export async function markPlazaReplyHelpful(
+  requestId: string,
+  replyId: string,
+): Promise<{ request: PlazaRequestItem }> {
+  return apiFetchJson<{ request: PlazaRequestItem }>(
+    `/api/plaza/requests/${encodeURIComponent(requestId)}/helpful`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replyId }),
+    },
+  );
+}
+
+export async function updatePlazaRequestStatus(
+  requestId: string,
+  status: HelpRequestStatus,
+): Promise<{ request: PlazaRequestItem }> {
+  return apiFetchJson<{ request: PlazaRequestItem }>(
+    `/api/plaza/requests/${encodeURIComponent(requestId)}/status`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+// --- Plano Comunidade Fase 1: Tópicos & Quem pode me ajudar ---
+
+export interface UserTopicsResponse extends UserTopicsProfile {
+  helpfulRepliesCount: number;
+}
+
+export async function fetchUserTopics(signal?: AbortSignal): Promise<UserTopicsResponse> {
+  return apiFetchJson<UserTopicsResponse>('/api/profile/topics', { signal });
+}
+
+export async function updateUserTopics(input: UserTopicsProfile): Promise<UserTopicsResponse> {
+  return apiFetchJson<UserTopicsResponse>('/api/profile/topics', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchOnlineHelpers(
+  topic?: CommunityTopic,
+  signal?: AbortSignal,
+): Promise<{ topic: CommunityTopic | null; helpers: OnlineHelperItem[] }> {
+  const query = topic ? `?topic=${encodeURIComponent(topic)}` : '';
+  return apiFetchJson<{ topic: CommunityTopic | null; helpers: OnlineHelperItem[] }>(
+    `/api/community/helpers${query}`,
+    { signal },
+  );
 }
 
 export async function createPlazaRequest(

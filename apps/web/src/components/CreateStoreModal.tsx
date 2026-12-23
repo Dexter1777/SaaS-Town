@@ -3,9 +3,14 @@ import {
   ALL_STREETS,
   type FacadeStyle,
   isSafeHttpUrl,
+  PRODUCT_STAGE_LABELS,
+  PRODUCT_STAGES,
+  type ProductStage,
   SLUG_REGEX,
   STORE_NAME_MAX_LENGTH,
   STORE_OUTDOOR_MAX_LENGTH,
+  STORE_PRESENTATION_LONG_MAX,
+  STORE_PRESENTATION_PARTNERSHIP_MAX,
   STORE_PROFILE_TAGS,
   STORE_TAGLINE_MAX_LENGTH,
   STREET_1_ID,
@@ -68,6 +73,11 @@ export function CreateStoreModal() {
   const [profileTags, setProfileTags] = useState<string[]>([]);
   const [couponCode, setCouponCode] = useState('');
   const [couponDescription, setCouponDescription] = useState('');
+  const [productStage, setProductStage] = useState<ProductStage | ''>('');
+  const [whatILearned, setWhatILearned] = useState('');
+  const [whereImStuck, setWhereImStuck] = useState('');
+  const [partnershipOffer, setPartnershipOffer] = useState('');
+  const [partnershipSeek, setPartnershipSeek] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -279,6 +289,11 @@ export function CreateStoreModal() {
         profileTags,
         couponCode: features.coupons ? couponCode.trim() || null : null,
         couponDescription: features.coupons ? couponDescription.trim() || null : null,
+        productStage: productStage || null,
+        whatILearned: whatILearned.trim() || null,
+        whereImStuck: whereImStuck.trim() || null,
+        partnershipOffer: partnershipOffer.trim() || null,
+        partnershipSeek: partnershipSeek.trim() || null,
       });
 
       if (logoFile) {
@@ -724,6 +739,112 @@ export function CreateStoreModal() {
                 </div>
               </div>
             ) : null}
+
+            {/* 1.3 Apresentação para a Comunidade (opcional) */}
+            <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-slate-950/60 p-3">
+              <div>
+                <p className="text-xs font-semibold text-emerald-200">
+                  Apresentação para a Comunidade (opcional)
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Conte em que fase está, o que aprendeu e como podemos trocar parcerias. Passa pela
+                  mesma moderação da loja.
+                </p>
+              </div>
+              <div>
+                <label
+                  htmlFor="store-product-stage"
+                  className="block text-xs font-medium text-slate-200"
+                >
+                  Fase do produto
+                </label>
+                <select
+                  id="store-product-stage"
+                  value={productStage}
+                  onChange={(event) => setProductStage(event.target.value as ProductStage | '')}
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                >
+                  <option value="">Não informar</option>
+                  {PRODUCT_STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {PRODUCT_STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="store-what-learned"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    O que aprendi (máx. {STORE_PRESENTATION_LONG_MAX})
+                  </label>
+                  <textarea
+                    id="store-what-learned"
+                    rows={2}
+                    maxLength={STORE_PRESENTATION_LONG_MAX}
+                    value={whatILearned}
+                    onChange={(event) => setWhatILearned(event.target.value)}
+                    placeholder="Compartilhe um aprendizado real..."
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="store-where-stuck"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    Onde estou travado (máx. {STORE_PRESENTATION_LONG_MAX})
+                  </label>
+                  <textarea
+                    id="store-where-stuck"
+                    rows={2}
+                    maxLength={STORE_PRESENTATION_LONG_MAX}
+                    value={whereImStuck}
+                    onChange={(event) => setWhereImStuck(event.target.value)}
+                    placeholder="Qual desafio você quer trocar ideia?"
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="store-partner-offer"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    O que ofereço em parcerias (máx. {STORE_PRESENTATION_PARTNERSHIP_MAX})
+                  </label>
+                  <textarea
+                    id="store-partner-offer"
+                    rows={2}
+                    maxLength={STORE_PRESENTATION_PARTNERSHIP_MAX}
+                    value={partnershipOffer}
+                    onChange={(event) => setPartnershipOffer(event.target.value)}
+                    placeholder="Ex.: indicação mútua, co-marketing..."
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="store-partner-seek"
+                    className="block text-xs font-medium text-slate-200"
+                  >
+                    O que procuro em parcerias (máx. {STORE_PRESENTATION_PARTNERSHIP_MAX})
+                  </label>
+                  <textarea
+                    id="store-partner-seek"
+                    rows={2}
+                    maxLength={STORE_PRESENTATION_PARTNERSHIP_MAX}
+                    value={partnershipSeek}
+                    onChange={(event) => setPartnershipSeek(event.target.value)}
+                    placeholder="Ex.: agências, integrações, beta testers..."
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
 
             <div>
               <label htmlFor="store-logo" className="block text-xs font-medium text-slate-200">

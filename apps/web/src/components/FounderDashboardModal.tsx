@@ -1,8 +1,13 @@
-import type {
-  DashboardPeriod,
-  FacadeStyle,
-  FounderStoreRecord,
-  StoreDashboardResponse,
+import {
+  type DashboardPeriod,
+  type FacadeStyle,
+  type FounderStoreRecord,
+  PRODUCT_STAGE_LABELS,
+  PRODUCT_STAGES,
+  type ProductStage,
+  STORE_PRESENTATION_LONG_MAX,
+  STORE_PRESENTATION_PARTNERSHIP_MAX,
+  type StoreDashboardResponse,
 } from '@saas-town/shared';
 
 export function buildLiveBadgeSnippet(origin: string, slug: string, name: string): string {
@@ -96,6 +101,11 @@ export function FounderDashboardModal() {
   const [editFacadeStyle, setEditFacadeStyle] = useState<FacadeStyle>('brick');
   const [editCouponDesc, setEditCouponDesc] = useState('');
   const [editCouponCode, setEditCouponCode] = useState('');
+  const [editProductStage, setEditProductStage] = useState<ProductStage | ''>('');
+  const [editWhatILearned, setEditWhatILearned] = useState('');
+  const [editWhereImStuck, setEditWhereImStuck] = useState('');
+  const [editPartnershipOffer, setEditPartnershipOffer] = useState('');
+  const [editPartnershipSeek, setEditPartnershipSeek] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
   const loadStores = useCallback(async () => {
@@ -130,6 +140,11 @@ export function FounderDashboardModal() {
       setEditFacadeStyle(data.store.facadeStyle ?? 'brick');
       setEditCouponDesc(data.store.couponDescription ?? '');
       setEditCouponCode(data.store.couponCode ?? '');
+      setEditProductStage(data.store.productStage ?? '');
+      setEditWhatILearned(data.store.whatILearned ?? '');
+      setEditWhereImStuck(data.store.whereImStuck ?? '');
+      setEditPartnershipOffer(data.store.partnershipOffer ?? '');
+      setEditPartnershipSeek(data.store.partnershipSeek ?? '');
       setConfirmDeactivate(false);
     } catch (err: unknown) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao carregar painel da loja.');
@@ -175,6 +190,11 @@ export function FounderDashboardModal() {
         demoUrl: editDemoUrl.trim() || null,
         accentColor: editAccentColor,
         facadeStyle: editFacadeStyle,
+        productStage: editProductStage || null,
+        whatILearned: editWhatILearned.trim() || null,
+        whereImStuck: editWhereImStuck.trim() || null,
+        partnershipOffer: editPartnershipOffer.trim() || null,
+        partnershipSeek: editPartnershipSeek.trim() || null,
         ...(features.coupons
           ? {
               couponDescription: editCouponDesc.trim() || null,
@@ -618,8 +638,8 @@ export function FounderDashboardModal() {
 
                 <p className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
                   Alterações de frase e cor entram no ar na hora. Alterações de{' '}
-                  <strong>nome, logo ou URLs</strong> em lojas aprovadas vão para revisão (mantendo
-                  a versão aprovada no ar até aprovação).
+                  <strong>nome, logo, URLs ou campos de apresentação para a comunidade</strong> em
+                  lojas aprovadas vão para revisão (mantendo a versão aprovada no ar até aprovação).
                 </p>
 
                 <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
@@ -752,6 +772,94 @@ export function FounderDashboardModal() {
                       </div>
                     </div>
                   ) : null}
+
+                  <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-slate-950/60 p-3">
+                    <p className="font-semibold text-emerald-200">
+                      Apresentação para a Comunidade (opcional)
+                    </p>
+                    <div>
+                      <label htmlFor="edit-stage" className="block font-medium text-slate-200">
+                        Fase do produto
+                      </label>
+                      <select
+                        id="edit-stage"
+                        value={editProductStage}
+                        onChange={(event) =>
+                          setEditProductStage(event.target.value as ProductStage | '')
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                      >
+                        <option value="">Não informar</option>
+                        {PRODUCT_STAGES.map((stage) => (
+                          <option key={stage} value={stage}>
+                            {PRODUCT_STAGE_LABELS[stage]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="edit-learned" className="block font-medium text-slate-200">
+                          O que aprendi
+                        </label>
+                        <textarea
+                          id="edit-learned"
+                          rows={2}
+                          maxLength={STORE_PRESENTATION_LONG_MAX}
+                          value={editWhatILearned}
+                          onChange={(event) => setEditWhatILearned(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-stuck" className="block font-medium text-slate-200">
+                          Onde estou travado
+                        </label>
+                        <textarea
+                          id="edit-stuck"
+                          rows={2}
+                          maxLength={STORE_PRESENTATION_LONG_MAX}
+                          value={editWhereImStuck}
+                          onChange={(event) => setEditWhereImStuck(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="edit-partner-offer"
+                          className="block font-medium text-slate-200"
+                        >
+                          O que ofereço em parcerias
+                        </label>
+                        <textarea
+                          id="edit-partner-offer"
+                          rows={2}
+                          maxLength={STORE_PRESENTATION_PARTNERSHIP_MAX}
+                          value={editPartnershipOffer}
+                          onChange={(event) => setEditPartnershipOffer(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-partner-seek"
+                          className="block font-medium text-slate-200"
+                        >
+                          O que procuro em parcerias
+                        </label>
+                        <textarea
+                          id="edit-partner-seek"
+                          rows={2}
+                          maxLength={STORE_PRESENTATION_PARTNERSHIP_MAX}
+                          value={editPartnershipSeek}
+                          onChange={(event) => setEditPartnershipSeek(event.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
 
                   <div>
                     <label htmlFor="edit-logo" className="block font-medium text-slate-200">

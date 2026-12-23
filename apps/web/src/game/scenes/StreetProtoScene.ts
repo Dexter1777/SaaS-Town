@@ -246,7 +246,11 @@ export class StreetProtoScene extends Phaser.Scene {
       onPlayerProfileUpdated: (player) => {
         const remote = this.remoteAvatars.get(player.actorKey);
         if (remote) {
-          remote.updateProfile(player.displayName, player.skin, player.intentTag);
+          remote.updateProfile(player.displayName, player.skin, player.intentTag, {
+            offerTopics: player.offerTopics,
+            needTopics: player.needTopics,
+            helpfulRepliesCount: player.helpfulRepliesCount,
+          });
         }
       },
       onPositionCorrected: (payload) => {
@@ -315,6 +319,7 @@ export class StreetProtoScene extends Phaser.Scene {
         this.syncTelemetry(true);
       }
       for (const [actorKey, remote] of this.remoteAvatars.entries()) {
+        remote.setHighlighted(state.highlightedActorKeys.includes(actorKey));
         if (
           state.blockedKeys.includes(actorKey) ||
           state.blockedRelatedKeys.includes(actorKey) ||
@@ -360,12 +365,22 @@ export class StreetProtoScene extends Phaser.Scene {
   private upsertRemotePlayer(player: PlayerSnapshot): void {
     const existing = this.remoteAvatars.get(player.actorKey);
     if (existing) {
-      existing.updateProfile(player.displayName, player.skin, player.intentTag);
+      existing.updateProfile(player.displayName, player.skin, player.intentTag, {
+        offerTopics: player.offerTopics,
+        needTopics: player.needTopics,
+        helpfulRepliesCount: player.helpfulRepliesCount,
+      });
       existing.updateTarget(player.x, player.y, player.direction, player.isMoving);
+      existing.setHighlighted(
+        useSessionStore.getState().highlightedActorKeys.includes(player.actorKey),
+      );
       return;
     }
 
     const avatar = new RemoteAvatar(this, player);
+    avatar.setHighlighted(
+      useSessionStore.getState().highlightedActorKeys.includes(player.actorKey),
+    );
     this.remoteAvatars.set(player.actorKey, avatar);
   }
 

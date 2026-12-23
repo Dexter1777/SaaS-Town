@@ -540,7 +540,11 @@ export class StoreInteriorScene extends Phaser.Scene {
       onPlayerProfileUpdated: (player) => {
         const remote = this.remoteAvatars.get(player.actorKey);
         if (remote) {
-          remote.updateProfile(player.displayName, player.skin, player.intentTag);
+          remote.updateProfile(player.displayName, player.skin, player.intentTag, {
+            offerTopics: player.offerTopics,
+            needTopics: player.needTopics,
+            helpfulRepliesCount: player.helpfulRepliesCount,
+          });
         }
       },
       onPositionCorrected: (payload) => {
@@ -572,6 +576,9 @@ export class StoreInteriorScene extends Phaser.Scene {
       if (state.skin !== prevSkin) {
         prevSkin = state.skin;
         this.player?.setSkin(state.skin);
+      }
+      for (const [actorKey, remote] of this.remoteAvatars.entries()) {
+        remote.setHighlighted(state.highlightedActorKeys.includes(actorKey));
       }
       for (const [actorKey, remote] of this.remoteAvatars.entries()) {
         if (
@@ -616,7 +623,11 @@ export class StoreInteriorScene extends Phaser.Scene {
   private upsertRemotePlayer(player: PlayerSnapshot): void {
     const existing = this.remoteAvatars.get(player.actorKey);
     if (existing) {
-      existing.updateProfile(player.displayName, player.skin, player.intentTag);
+      existing.updateProfile(player.displayName, player.skin, player.intentTag, {
+        offerTopics: player.offerTopics,
+        needTopics: player.needTopics,
+        helpfulRepliesCount: player.helpfulRepliesCount,
+      });
       existing.updateTarget(player.x, player.y, player.direction, player.isMoving);
       return;
     }

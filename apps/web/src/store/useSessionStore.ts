@@ -33,7 +33,8 @@ export type ActiveModalKind =
   | 'admin'
   | 'plaza_requests'
   | 'plaza_events'
-  | 'voice_zone';
+  | 'voice_zone'
+  | 'help_finder';
 
 export type AuthModalMode = 'login' | 'register' | 'forgot' | 'verify_email' | 'reset_password';
 
@@ -133,10 +134,11 @@ interface SessionState extends PersistedSession {
   socketConnected: boolean;
   isProfileModalOpen: boolean;
 
-  // Plano Comunidade Fase 0: Feature flags & moderação
+  // Plano Comunidade Fase 0 & 1: Feature flags, moderação & destaque de ajuda
   features: FeatureFlags;
   moderationNotice: ModerationNotice | null;
   rateLimitToast: string | null;
+  highlightedActorKeys: string[];
 
   // Phase 2 & 4: Auth, Town State, Expansion, Billboards & Modals
   authUser: AuthUser | null;
@@ -184,6 +186,7 @@ interface SessionState extends PersistedSession {
   setFeatures: (features: Partial<FeatureFlags>) => void;
   setModerationNotice: (notice: ModerationNotice | null) => void;
   setRateLimitToast: (message: string | null) => void;
+  setHighlightedActorKeys: (keys: string[]) => void;
   setActiveStoreSlug: (slug: string | null) => void;
   applyTownState: (state: TownStateResponse) => void;
   upsertTownStore: (store: PublicStoreDetail) => void;
@@ -238,6 +241,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   features: { ...DEFAULT_FEATURE_FLAGS },
   moderationNotice: null,
   rateLimitToast: null,
+  highlightedActorKeys: [],
 
   authUser: null,
   authLoading: true,
@@ -366,6 +370,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     })),
   setModerationNotice: (notice) => set({ moderationNotice: notice }),
   setRateLimitToast: (message) => set({ rateLimitToast: message }),
+  setHighlightedActorKeys: (keys) => set({ highlightedActorKeys: Array.from(new Set(keys)) }),
   setActiveStoreSlug: (slug) => set({ activeStoreSlug: slug }),
 
   applyTownState: (state) => {

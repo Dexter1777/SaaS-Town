@@ -1,4 +1,4 @@
-import { streetVoiceRoomId } from '@saas-town/shared';
+import { COMMUNITY_TOPIC_LABELS, streetVoiceRoomId } from '@saas-town/shared';
 import { type FormEvent, useState } from 'react';
 import { createBlock, createReport, deleteBlock } from '../network/apiClient.js';
 import { useChatStore } from '../store/useChatStore.js';
@@ -147,6 +147,54 @@ export function PlayerActionMenu() {
             ✕
           </button>
         </div>
+
+        {!isStore &&
+        ((selectedTarget.offerTopics?.length ?? 0) > 0 ||
+          (selectedTarget.needTopics?.length ?? 0) > 0 ||
+          selectedTarget.helpfulRepliesCount !== undefined) ? (
+          <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-[11px]">
+            {(selectedTarget.offerTopics?.length ?? 0) > 0 ? (
+              <div>
+                <p className="mb-1 font-semibold text-emerald-300">Posso ajudar em:</p>
+                <div className="flex flex-wrap gap-1">
+                  {selectedTarget.offerTopics?.map((topic) => (
+                    <span
+                      key={`card-offer-${topic}`}
+                      className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-100"
+                    >
+                      {COMMUNITY_TOPIC_LABELS[topic]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {(selectedTarget.needTopics?.length ?? 0) > 0 ? (
+              <div>
+                <p className="mb-1 font-semibold text-sky-300">Preciso de ajuda em:</p>
+                <div className="flex flex-wrap gap-1">
+                  {selectedTarget.needTopics?.map((topic) => (
+                    <span
+                      key={`card-need-${topic}`}
+                      className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-sky-100"
+                    >
+                      {COMMUNITY_TOPIC_LABELS[topic]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {selectedTarget.helpfulRepliesCount !== undefined ? (
+              <p className="text-slate-400">
+                {selectedTarget.helpfulRepliesCount}{' '}
+                {selectedTarget.helpfulRepliesCount === 1
+                  ? 'resposta marcada como útil'
+                  : 'respostas marcadas como úteis'}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         {!isStore && selectedTarget.messageText ? (
           <blockquote className="mt-3 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">

@@ -41,6 +41,10 @@ const MOCK_REQUESTS: PlazaRequestItem[] = [
     title: 'Procuro CRM leve com WhatsApp',
     description: 'Equipe comercial de 4 pessoas precisa de funil simples.',
     category: 'CRM',
+    kind: 'procurando',
+    topic: 'vendas',
+    status: 'open',
+    helpfulReplyId: null,
     createdAt: new Date().toISOString(),
     replies: [
       {
@@ -53,6 +57,8 @@ const MOCK_REQUESTS: PlazaRequestItem[] = [
         storeName: 'FlowCRM',
         message: 'Vale testar o FlowCRM para funil Kanban.',
         createdAt: new Date().toISOString(),
+        isHelpful: false,
+        markedHelpfulAt: null,
       },
     ],
   },

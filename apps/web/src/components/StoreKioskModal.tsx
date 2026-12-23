@@ -1,6 +1,7 @@
 import {
   isSafeHttpUrl,
   PHASE1_INTERIOR_STORE_SLUG,
+  PRODUCT_STAGE_LABELS,
   type PublicStoreDetail,
   type PublicStoreQuestion,
   type QuestionLeadKind,
@@ -369,6 +370,49 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
                   ))}
                 </ul>
               </div>
+
+              {store.productStage ||
+              store.whatILearned ||
+              store.whereImStuck ||
+              store.partnershipOffer ||
+              store.partnershipSeek ? (
+                <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-slate-950/70 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold text-emerald-300">
+                      Apresentação para a Comunidade
+                    </h3>
+                    {store.productStage ? (
+                      <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">
+                        {PRODUCT_STAGE_LABELS[store.productStage]}
+                      </span>
+                    ) : null}
+                  </div>
+                  {store.whatILearned ? (
+                    <p className="text-slate-200">
+                      <strong className="text-slate-100">O que aprendi:</strong>{' '}
+                      {store.whatILearned}
+                    </p>
+                  ) : null}
+                  {store.whereImStuck ? (
+                    <p className="text-slate-200">
+                      <strong className="text-slate-100">Onde estou travado:</strong>{' '}
+                      {store.whereImStuck}
+                    </p>
+                  ) : null}
+                  {store.partnershipOffer ? (
+                    <p className="text-slate-200">
+                      <strong className="text-slate-100">Parcerias (oferece):</strong>{' '}
+                      {store.partnershipOffer}
+                    </p>
+                  ) : null}
+                  {store.partnershipSeek ? (
+                    <p className="text-slate-200">
+                      <strong className="text-slate-100">Parcerias (procura):</strong>{' '}
+                      {store.partnershipSeek}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
 
               {!store.isDemo ? (
                 <div className="flex flex-wrap gap-2">

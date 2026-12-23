@@ -1,10 +1,11 @@
-import type {
-  AdminReportAction,
-  AdminReportItem,
-  AdminStoreAction,
-  AdminStoreReviewItem,
-  AdminUserSummary,
-  PlazaEventItem,
+import {
+  type AdminReportAction,
+  type AdminReportItem,
+  type AdminStoreAction,
+  type AdminStoreReviewItem,
+  type AdminUserSummary,
+  type PlazaEventItem,
+  PRODUCT_STAGE_LABELS,
 } from '@saas-town/shared';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
@@ -347,6 +348,41 @@ export function AdminPanelModal() {
                   <p className="mt-1 break-words text-slate-400">
                     Owner: {store.ownerDisplayName} ({store.ownerEmail}) · Site: {store.websiteUrl}
                   </p>
+
+                  {store.productStage ||
+                  store.whatILearned ||
+                  store.whereImStuck ||
+                  store.partnershipOffer ||
+                  store.partnershipSeek ? (
+                    <div className="mt-2 space-y-1 rounded-lg border border-slate-800 bg-slate-900/70 p-2 text-[11px] text-slate-200">
+                      <p className="font-semibold text-emerald-300">Apresentação da loja:</p>
+                      {store.productStage ? (
+                        <p>
+                          <strong>Fase:</strong> {PRODUCT_STAGE_LABELS[store.productStage]}
+                        </p>
+                      ) : null}
+                      {store.whatILearned ? (
+                        <p>
+                          <strong>O que aprendi:</strong> {store.whatILearned}
+                        </p>
+                      ) : null}
+                      {store.whereImStuck ? (
+                        <p>
+                          <strong>Onde estou travado:</strong> {store.whereImStuck}
+                        </p>
+                      ) : null}
+                      {store.partnershipOffer ? (
+                        <p>
+                          <strong>Oferece em parcerias:</strong> {store.partnershipOffer}
+                        </p>
+                      ) : null}
+                      {store.partnershipSeek ? (
+                        <p>
+                          <strong>Procura em parcerias:</strong> {store.partnershipSeek}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {store.pendingChanges ? (
                     <pre className="mt-2 overflow-x-auto rounded-lg border border-amber-500/40 bg-amber-950/20 p-2 font-mono text-[11px] text-amber-200">

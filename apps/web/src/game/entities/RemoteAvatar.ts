@@ -1,7 +1,7 @@
-import type { AvatarSkinId, Direction, PlayerSnapshot } from '@saas-town/shared';
+import type { AvatarSkinId, CommunityTopic, Direction, PlayerSnapshot } from '@saas-town/shared';
 import Phaser from 'phaser';
 import { useChatStore } from '../../store/useChatStore.js';
-import { computeYSortDepth, DEPTH_OVERHEAD } from '../map/renderMath.js';
+import { computeYSortDepth, DEPTH_GROUND, DEPTH_OVERHEAD } from '../map/renderMath.js';
 import { SpeechBubble } from '../ui/SpeechBubble.js';
 import {
   ensureAvatarSkinAnimations,
@@ -25,7 +25,12 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
   private targetY: number;
   private direction: Direction;
   private movingHint: boolean;
+  private offerTopics: CommunityTopic[];
+  private needTopics: CommunityTopic[];
+  private helpfulRepliesCount: number;
+  private isHighlighted = false;
 
+  private readonly highlightHalo: Phaser.GameObjects.Graphics;
   private readonly badgeContainer: Phaser.GameObjects.Container;
   private readonly badgeBg: Phaser.GameObjects.Graphics;
   private readonly nameLabel: Phaser.GameObjects.Text;
@@ -51,9 +56,18 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     this.targetY = snapshot.y;
     this.direction = snapshot.direction;
     this.movingHint = snapshot.isMoving;
+    this.offerTopics = snapshot.offerTopics ?? [];
+    this.needTopics = snapshot.needTopics ?? [];
+    this.helpfulRepliesCount = snapshot.helpfulRepliesCount ?? 0;
 
     scene.add.existing(this);
     ensureAvatarSkinAnimations(scene, this.skin);
+
+    this.highlightHalo = scene.add.graphics();
+    this.highlightHalo.setDepth(DEPTH_GROUND + 6);
+    this.highlightHalo.setPosition(Math.round(this.currentX), Math.round(this.currentY));
+    this.highlightHalo.setVisible(false);
+    this.drawHighlightHalo();
 
     this.setOrigin(0.5, 1);
     this.setVertexRoundMode('fullAuto');
@@ -74,6 +88,9 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
           actorKey: this.actorKey,
           displayName: this.displayName,
           skin: this.skin,
+          offerTopics: this.offerTopics,
+          needTopics: this.needTopics,
+          helpfulRepliesCount: this.helpfulRepliesCount,
         });
       },
     );
@@ -109,9 +126,27 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     this.movingHint = isMoving;
   }
 
-  public updateProfile(displayName: string, skin: AvatarSkinId, intentTag: string): void {
+  public updateProfile(
+    displayName: string,
+    skin: AvatarSkinId,
+    intentTag: string,
+    community?: {
+      offerTopics?: CommunityTopic[];
+      needTopics?: CommunityTopic[];
+      helpfulRepliesCount?: number;
+    },
+  ): void {
     this.displayName = displayName;
     this.intentTag = intentTag;
+    if (community?.offerTopics !== undefined) {
+      this.offerTopics = community.offerTopics;
+    }
+    if (community?.needTopics !== undefined) {
+      this.needTopics = community.needTopics;
+    }
+    if (community?.helpfulRepliesCount !== undefined) {
+      this.helpfulRepliesCount = community.helpfulRepliesCount;
+    }
 
     if (skin !== this.skin) {
       this.skin = skin;
@@ -120,6 +155,22 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     }
 
     this.refreshBadge();
+  }
+
+  public setHighlighted(highlighted: boolean): void {
+    if (this.isHighlighted === highlighted) {
+      return;
+    }
+    this.isHighlighted = highlighted;
+    this.highlightHalo.setVisible(highlighted);
+  }
+
+  private drawHighlightHalo(): void {
+    this.highlightHalo.clear();
+    this.highlightHalo.fillStyle(0x10b981, 0.25);
+    this.highlightHalo.fillEllipse(0, -1, 22, 10);
+    this.highlightHalo.lineStyle(1.5, 0x34d399, 0.95);
+    this.highlightHalo.strokeEllipse(0, -1, 22, 10);
   }
 
   public showSpeechBubble(text: string): void {
@@ -160,6 +211,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     const ry = Math.round(this.currentY);
     this.setPosition(rx, ry);
     this.setDepth(computeYSortDepth(this.currentY));
+    this.highlightHalo.setPosition(rx, ry);
     this.badgeContainer.setPosition(rx, ry + 6);
 
     this.speechBubble.follow(this.currentX, this.currentY);
@@ -190,6 +242,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
   }
 
   public override destroy(fromScene?: boolean): void {
+    this.highlightHalo.destroy();
     this.badgeContainer.destroy(true);
     this.speechBubble.destroy(true);
     super.destroy(fromScene);
