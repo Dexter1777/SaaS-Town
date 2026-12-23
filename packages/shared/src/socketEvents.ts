@@ -4,6 +4,7 @@ import type {
   ChatMessagePayload,
   Direction,
   DistrictId,
+  ModerationAction,
   PlayerSnapshot,
   PublicStoreDetail,
   RoomId,
@@ -22,6 +23,7 @@ export function storeRoomId(slug: string): RoomId {
 }
 
 export interface PlayerJoinPayload {
+  /** Opcional/legado: o servidor deriva a identidade exclusivamente de cookies HttpOnly assinados. */
   actorKey?: string;
   displayName: string;
   skin: AvatarSkinId;
@@ -230,6 +232,17 @@ export interface ClientToServerEvents {
   'voice:ice': (payload: VoiceSignalPayload) => void;
 }
 
+export interface ModerationKickedPayload {
+  action: ModerationAction;
+  reason: string;
+  expiresAt: string | null;
+}
+
+export interface PlayerRateLimitedPayload {
+  action: 'teleport' | 'profile' | 'voice_invite';
+  message: string;
+}
+
 export interface ServerToClientEvents {
   'player:snapshot': (payload: PlayerSnapshotEventPayload) => void;
   'player:joined': (player: PlayerSnapshot) => void;
@@ -237,6 +250,8 @@ export interface ServerToClientEvents {
   'player:left': (payload: PlayerLeftPayload) => void;
   'player:profile_updated': (player: PlayerSnapshot) => void;
   'player:position_corrected': (payload: PlayerPositionCorrectedPayload) => void;
+  'player:rate_limited': (payload: PlayerRateLimitedPayload) => void;
+  'moderation:kicked': (payload: ModerationKickedPayload) => void;
   'room:online_count': (payload: RoomOnlineCountPayload) => void;
   'chat:message': (message: ChatMessagePayload) => void;
   'chat:error': (payload: ChatErrorPayload) => void;

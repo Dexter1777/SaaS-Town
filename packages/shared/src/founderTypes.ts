@@ -142,6 +142,17 @@ export interface StoreInteractionState {
   hasClaimedCoupon: boolean;
 }
 
+export type AdminStoreAction =
+  'approve' | 'reject' | 'reject_pending_changes' | 'hide' | 'deactivate';
+
+export type AdminReportAction = 'hide' | 'dismiss' | 'kick' | 'suspend';
+
+export interface AdminReportActionInput {
+  action: AdminReportAction;
+  reason?: string;
+  durationMinutes?: number;
+}
+
 export type AdminStoreReviewItem = FounderStoreRecord & {
   ownerEmail: string;
   ownerDisplayName: string;
@@ -152,9 +163,11 @@ export interface AdminReportItem {
   reporterKey: string;
   targetType: ReportTargetType;
   targetId: string;
+  targetActorKey?: string | null;
   contextSnapshot: string;
   reason: string;
   status: 'open' | 'hidden' | 'dismissed';
+  resolutionAction?: AdminReportAction | null;
   createdAt: string;
 }
 

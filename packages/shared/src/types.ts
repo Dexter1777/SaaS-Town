@@ -210,12 +210,34 @@ export interface PlayerProfile {
   intentTag: string;
 }
 
+export interface FeatureFlags {
+  streetVoice: boolean;
+  coupons: boolean;
+  privateLeads: boolean;
+  conversionMetrics: boolean;
+}
+
+export type ModerationAction = 'kick' | 'suspend';
+
+export interface ModerationSanctionItem {
+  id: string;
+  targetActorKey: string;
+  targetUserId: string | null;
+  action: ModerationAction;
+  reason: string;
+  expiresAt: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface PlayerSnapshot extends PlayerProfile {
   x: number;
   y: number;
   direction: Direction;
   isMoving: boolean;
   roomId: RoomId;
+  /** Papel atribuído exclusivamente pelo servidor; nunca aceito do cliente. */
+  serverRole?: 'admin' | 'member' | null;
 }
 
 export interface ChatMessagePayload {

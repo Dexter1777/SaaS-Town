@@ -103,3 +103,18 @@ export const PLAZA_EVENT_TITLE_MAX = 80;
 export const PLAZA_EVENT_DESC_MAX = 500;
 
 export const PLAZA_VOICE_TABLES = ['mesa-1', 'mesa-2'] as const;
+
+export const GUEST_COOKIE_NAME = 'st_guest';
+export const IP_HASH_RETENTION_HOURS_DEFAULT = 24;
+export const CHAT_SERVER_BUFFER_MAX = 500;
+export const VOICE_INVITE_RATE_LIMIT_MS = 5000;
+export const TELEPORT_RATE_LIMIT_MS = 2000;
+export const PROFILE_UPDATE_RATE_LIMIT_MS = 3000;
+export const ANALYTICS_RATE_LIMIT_PER_MIN = 30;
+
+export const DEFAULT_FEATURE_FLAGS = {
+  streetVoice: false,
+  coupons: false,
+  privateLeads: false,
+  conversionMetrics: false,
+} as const;

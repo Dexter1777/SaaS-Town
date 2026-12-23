@@ -15,7 +15,9 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "npm run build -w @saas-town/shared && npm run test -w @saas-town/shared && npm run test -w @saas-town/server && npm run test -w @saas-town/web",
-    "test:load": "tsx apps/server/scripts/load-test.ts"
+    "test:load": "tsx apps/server/scripts/load-test.ts",
+    "backup": "tsx apps/server/scripts/backup.ts",
+    "restore": "tsx apps/server/scripts/restore.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
