@@ -27,6 +27,7 @@ const noopEmailService: EmailService = {
   async sendPasswordResetEmail() {},
   async sendNewLeadEmail() {},
   async sendStoreDecisionEmail() {},
+  async sendCommunityNotificationEmail() {},
 };
 
 describe('Plano Comunidade — Fase 1: Ajuda mútua (1.1, 1.2, 1.3)', () => {

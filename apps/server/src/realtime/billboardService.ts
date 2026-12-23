@@ -4,7 +4,10 @@ import {
   type BillboardsRotatedPayload,
   BLOCK0_LAYOUT,
   computeBillboardWeight,
+  PLAZA_BILLBOARD_SLOT_ID,
+  UNANSWERED_BILLBOARD_HOURS,
 } from '@saas-town/shared';
+import type { PlazaRepository } from '../db/plazaRepository.js';
 import type { BillboardStoreCandidate, StoreRepository } from '../db/storeRepository.js';
 
 export function pickWeightedStore(
@@ -45,9 +48,11 @@ export function pickWeightedStore(
 
 export interface BillboardServiceOptions {
   storeRepo: StoreRepository;
+  plazaRepo?: PlazaRepository;
   onRotated?: (payload: BillboardsRotatedPayload) => void;
   intervalMs?: number;
   random?: () => number;
+  now?: () => Date;
 }
 
 export interface BillboardService {
@@ -58,7 +63,7 @@ export interface BillboardService {
 }
 
 export function createBillboardService(options: BillboardServiceOptions): BillboardService {
-  const { storeRepo, onRotated, random = Math.random } = options;
+  const { storeRepo, plazaRepo, onRotated, random = Math.random, now = () => new Date() } = options;
   const intervalMs = options.intervalMs ?? BILLBOARD_ROTATION_MS;
 
   let activeSlots: ActiveBillboardSlot[] = BLOCK0_LAYOUT.billboardSlots.map((slot) => ({
@@ -74,11 +79,43 @@ export function createBillboardService(options: BillboardServiceOptions): Billbo
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const rotate = async (): Promise<ActiveBillboardSlot[]> => {
-    const candidates = await storeRepo.listStoresForBillboards();
+    const currentNow = now();
+    const cutoffMs = currentNow.getTime() - UNANSWERED_BILLBOARD_HOURS * 60 * 60 * 1000;
+    const [candidates, oldestUnanswered] = await Promise.all([
+      storeRepo.listStoresForBillboards(),
+      plazaRepo
+        ? plazaRepo.listUnansweredRequestsOlderThan(cutoffMs).then((list) => list[0] ?? null)
+        : Promise.resolve(null),
+    ]);
     const nextSlots: ActiveBillboardSlot[] = [];
     let previousStoreId: string | null = null;
 
     for (const slot of BLOCK0_LAYOUT.billboardSlots) {
+      if (slot.slotId === PLAZA_BILLBOARD_SLOT_ID && oldestUnanswered) {
+        const elapsedMs = Math.max(
+          0,
+          currentNow.getTime() - Date.parse(oldestUnanswered.createdAt),
+        );
+        const unansweredHours = Math.max(
+          UNANSWERED_BILLBOARD_HOURS,
+          Math.floor(elapsedMs / (60 * 60 * 1000)),
+        );
+        nextSlots.push({
+          ...slot,
+          storeId: null,
+          storeSlug: null,
+          storeName: 'Sem resposta 48h+',
+          accentColor: '#f59e0b',
+          tagline: oldestUnanswered.title,
+          isNew: false,
+          contentKind: 'unanswered_request',
+          plazaRequestId: oldestUnanswered.id,
+          plazaRequestTopic: oldestUnanswered.topic,
+          unansweredHours,
+        });
+        continue;
+      }
+
       const picked = pickWeightedStore(candidates, random, previousStoreId);
       if (!picked) {
         nextSlots.push({
@@ -89,6 +126,10 @@ export function createBillboardService(options: BillboardServiceOptions): Billbo
           accentColor: '#3b82f6',
           tagline: 'Espaço publicitário na metrópole SaaS Town',
           isNew: false,
+          contentKind: 'store',
+          plazaRequestId: null,
+          plazaRequestTopic: null,
+          unansweredHours: null,
         });
         previousStoreId = null;
         continue;
@@ -102,6 +143,10 @@ export function createBillboardService(options: BillboardServiceOptions): Billbo
         accentColor: picked.accentColor,
         tagline: picked.outdoorTagline ?? picked.tagline,
         isNew: picked.isNew,
+        contentKind: 'store',
+        plazaRequestId: null,
+        plazaRequestTopic: null,
+        unansweredHours: null,
       });
       previousStoreId = picked.id;
     }
@@ -109,7 +154,7 @@ export function createBillboardService(options: BillboardServiceOptions): Billbo
     activeSlots = nextSlots;
     onRotated?.({
       slots: activeSlots,
-      rotatedAt: new Date().toISOString(),
+      rotatedAt: currentNow.toISOString(),
     });
 
     return activeSlots;

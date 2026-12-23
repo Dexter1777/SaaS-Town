@@ -413,6 +413,7 @@ describe('Phase 0 — Segurança e Limpeza (0.1–0.5)', () => {
           reason: payload.reason,
         });
       },
+      async sendCommunityNotificationEmail() {},
     };
 
     const removedPayloads: StoreRemovedPayload[] = [];

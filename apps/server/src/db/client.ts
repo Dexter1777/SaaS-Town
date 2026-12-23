@@ -6,6 +6,7 @@ import * as schema from './schema.js';
 import {
   CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL,
   CREATE_MODERATION_SANCTIONS_TABLE_SQL,
+  CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL,
   CREATE_PHASE2_TABLES_SQL,
   CREATE_PHASE3_TABLES_SQL,
   CREATE_PHASE4_TABLES_SQL,
@@ -161,6 +162,7 @@ export function createDatabase(
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);
   ensureReportsColumns(sqlite);
   sqlite.exec(CREATE_MODERATION_SANCTIONS_TABLE_SQL);
+  sqlite.exec(CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL);
 
   const db = drizzle(sqlite, { schema });
 

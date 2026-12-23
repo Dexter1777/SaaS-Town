@@ -58,10 +58,25 @@ export interface PlazaRoutesOptions {
   authRepo: AuthRepository;
   plazaRepo: PlazaRepository;
   onHelpfulCountChanged?: (userId: string) => Promise<void> | void;
+  onRequestsChanged?: () => void;
+  onRequestCreated?: (
+    request: Awaited<ReturnType<PlazaRepository['createRequest']>>,
+  ) => Promise<void> | void;
+  onReplyCreated?: (input: {
+    request: NonNullable<Awaited<ReturnType<PlazaRepository['findRequestById']>>>;
+    reply: Awaited<ReturnType<PlazaRepository['createReply']>>;
+  }) => Promise<void> | void;
 }
 
 export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOptions): void {
-  const { authRepo, plazaRepo, onHelpfulCountChanged } = options;
+  const {
+    authRepo,
+    plazaRepo,
+    onHelpfulCountChanged,
+    onRequestsChanged,
+    onRequestCreated,
+    onReplyCreated,
+  } = options;
   const writeLimiter = createRateLimiter({ max: 15, windowMs: 60_000 });
 
   app.get('/api/plaza/requests', async (request, reply) => {
@@ -95,6 +110,7 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
     }
 
     const created = await plazaRepo.createRequest(user.id, parsed.data);
+    await onRequestCreated?.(created);
     return reply.code(201).send({ request: created });
   });
 
@@ -121,6 +137,11 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
 
     try {
       const created = await plazaRepo.createReply(params.data.id, user.id, parsed.data);
+      const parentRequest = await plazaRepo.findRequestById(params.data.id);
+      if (parentRequest) {
+        await onReplyCreated?.({ request: parentRequest, reply: created });
+      }
+      onRequestsChanged?.();
       return reply.code(201).send({ reply: created });
     } catch (error) {
       if (error instanceof PlazaConstraintError) {
@@ -197,6 +218,7 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
         user.id,
         user.role,
       );
+      onRequestsChanged?.();
       return { request: updated };
     } catch (error) {
       if (error instanceof PlazaConstraintError) {

@@ -5,8 +5,12 @@ import {
   type AvatarSkinId,
   CONSENT_POLICY_VERSION,
   type ConsentType,
+  DEFAULT_NOTIFICATION_PREFERENCES,
   type FounderStoreRecord,
   isValidCommunityTopic,
+  isValidNotificationKind,
+  type NotificationItem,
+  type NotificationKind,
   type QuestionLeadKind,
   type QuestionLeadStatus,
   type ReportTargetType,
@@ -20,7 +24,10 @@ import type { AppDatabase } from './client.js';
 import {
   consents,
   couponClaims,
+  emailDispatchLog,
   emailTokens,
+  notificationPreferences,
+  notifications,
   plazaRequestReplies,
   plazaRequests,
   reports,
@@ -519,6 +526,18 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         .all();
 
       const community = readUserCommunitySync(userId);
+      const prefsRow = db
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.userId, userId))
+        .get();
+      const notifRows = db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, userId))
+        .orderBy(desc(notifications.createdAt))
+        .all();
+
       return {
         exportedAt: new Date().toISOString(),
         policyVersion: CONSENT_POLICY_VERSION,
@@ -527,6 +546,40 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
           offer: community.offerTopics,
           need: community.needTopics,
         },
+        notificationPreferences: prefsRow
+          ? {
+              emailPlazaReply: prefsRow.emailPlazaReply,
+              emailStoreQuestion: prefsRow.emailStoreQuestion,
+              emailStoreQuestionAnswer: prefsRow.emailStoreQuestionAnswer,
+              emailTopicDigest: prefsRow.emailTopicDigest,
+              emailWeeklyDigest: prefsRow.emailWeeklyDigest,
+              updatedAt: prefsRow.updatedAt,
+            }
+          : {
+              ...DEFAULT_NOTIFICATION_PREFERENCES,
+              updatedAt: new Date(0).toISOString(),
+            },
+        notifications: notifRows.map((row): NotificationItem => {
+          const kind: NotificationKind = isValidNotificationKind(row.kind)
+            ? row.kind
+            : 'plaza_reply';
+          const referenceType: NotificationItem['referenceType'] =
+            row.referenceType === 'store_question' || row.referenceType === 'store'
+              ? row.referenceType
+              : 'plaza_request';
+          return {
+            id: row.id,
+            kind,
+            title: row.title,
+            body: row.body,
+            referenceType,
+            referenceId: row.referenceId,
+            storeSlug: row.storeSlug ?? null,
+            topic: row.topic && isValidCommunityTopic(row.topic) ? row.topic : null,
+            readAt: row.readAt ?? null,
+            createdAt: row.createdAt,
+          };
+        }),
         consents: consentRows.map((row) => ({
           type: row.type as ConsentType,
           version: row.version,
@@ -623,6 +676,9 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         tx.delete(userBlocks).where(eq(userBlocks.blockerKey, userId)).run();
         tx.delete(userBlocks).where(eq(userBlocks.blockedKey, userId)).run();
         tx.delete(userTopics).where(eq(userTopics.userId, userId)).run();
+        tx.delete(notifications).where(eq(notifications.userId, userId)).run();
+        tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, userId)).run();
+        tx.delete(emailDispatchLog).where(eq(emailDispatchLog.userId, userId)).run();
         tx.delete(storeQuestionsLeads).where(eq(storeQuestionsLeads.authorId, userId)).run();
         tx.delete(users).where(eq(users.id, userId)).run();
       });

@@ -25,6 +25,7 @@ import {
   getStoreInteriorLayout,
   INTENT_TAG_MAX_LENGTH,
   type ModerationKickedPayload,
+  type NotificationItem,
   type OfficePresencePayload,
   PLAYER_HITBOX,
   PLAYER_MAX_SPEED_PX_PER_SEC,
@@ -210,6 +211,10 @@ export interface RealtimeHandlers {
   kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
   refreshUserCommunityProfile: (userId: string) => Promise<void>;
   listOnlineAuthenticatedPlayers: () => PlayerRecord[];
+  emitNotificationToUser: (
+    userId: string,
+    payload: { notification: NotificationItem; unreadCount: number },
+  ) => number;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   handleJoin: (
     socketId: string,
@@ -1059,6 +1064,19 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     return unique;
   };
 
+  const emitNotificationToUser = (
+    userId: string,
+    payload: { notification: NotificationItem; unreadCount: number },
+  ): number => {
+    const matching = registry
+      .listAllAuthenticated()
+      .filter((record) => record.authUser?.id === userId);
+    for (const record of matching) {
+      transport.emitToSocket(record.socketId, 'notification:new', payload);
+    }
+    return matching.length;
+  };
+
   return {
     registry,
     voiceManager,
@@ -1070,6 +1088,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     kickActorSockets,
     refreshUserCommunityProfile,
     listOnlineAuthenticatedPlayers,
+    emitNotificationToUser,
     notifyBlockUpdated,
     handleJoin,
     handleMove,
@@ -1105,6 +1124,10 @@ export interface RealtimeController {
   kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
   refreshUserCommunityProfile: (userId: string) => Promise<void>;
   listOnlineAuthenticatedPlayers: () => PlayerRecord[];
+  emitNotificationToUser: (
+    userId: string,
+    payload: { notification: NotificationItem; unreadCount: number },
+  ) => number;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   emitStoreCreated: (store: PublicStoreDetail) => void;
   emitStoreUpdated: (store: PublicStoreDetail) => void;
@@ -1304,6 +1327,7 @@ export function attachSocketServer(
     kickActorSockets: handlers.kickActorSockets,
     refreshUserCommunityProfile: handlers.refreshUserCommunityProfile,
     listOnlineAuthenticatedPlayers: handlers.listOnlineAuthenticatedPlayers,
+    emitNotificationToUser: handlers.emitNotificationToUser,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
     emitStoreCreated: (store) => {
       io.emit('store:created', { store });

@@ -228,6 +228,53 @@ export const userTopics = sqliteTable(
   ],
 );
 
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    referenceType: text('reference_type').notNull(),
+    referenceId: text('reference_id').notNull(),
+    storeSlug: text('store_slug'),
+    topic: text('topic'),
+    readAt: text('read_at'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_read').on(table.userId, table.readAt),
+  ],
+);
+
+export const notificationPreferences = sqliteTable('notification_preferences', {
+  userId: text('user_id').primaryKey(),
+  emailPlazaReply: integer('email_plaza_reply', { mode: 'boolean' }).notNull().default(true),
+  emailStoreQuestion: integer('email_store_question', { mode: 'boolean' }).notNull().default(true),
+  emailStoreQuestionAnswer: integer('email_store_question_answer', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  emailTopicDigest: integer('email_topic_digest', { mode: 'boolean' }).notNull().default(true),
+  emailWeeklyDigest: integer('email_weekly_digest', { mode: 'boolean' }).notNull().default(false),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const emailDispatchLog = sqliteTable(
+  'email_dispatch_log',
+  {
+    idempotencyKey: text('idempotency_key').primaryKey(),
+    userId: text('user_id').notNull(),
+    jobKind: text('job_kind').notNull(),
+    periodKey: text('period_key').notNull(),
+    sentAt: text('sent_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_email_dispatch_user_job_period').on(table.userId, table.jobKind, table.periodKey),
+  ],
+);
+
 export const plazaEvents = sqliteTable('plaza_events', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
@@ -480,4 +527,47 @@ export const CREATE_PHASE4_TABLES_SQL = `
     unlocked_at TEXT NOT NULL,
     UNIQUE(street_id, block_index)
   );
+`;
+
+export const CREATE_PHASE2_NOTIFICATIONS_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    reference_type TEXT NOT NULL,
+    reference_id TEXT NOT NULL,
+    store_slug TEXT,
+    topic TEXT,
+    read_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+  ON notifications(user_id, created_at);
+
+  CREATE INDEX IF NOT EXISTS idx_notifications_user_read
+  ON notifications(user_id, read_at);
+
+  CREATE TABLE IF NOT EXISTS notification_preferences (
+    user_id TEXT PRIMARY KEY,
+    email_plaza_reply INTEGER NOT NULL DEFAULT 1,
+    email_store_question INTEGER NOT NULL DEFAULT 1,
+    email_store_question_answer INTEGER NOT NULL DEFAULT 1,
+    email_topic_digest INTEGER NOT NULL DEFAULT 1,
+    email_weekly_digest INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS email_dispatch_log (
+    idempotency_key TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    job_kind TEXT NOT NULL,
+    period_key TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_email_dispatch_user_job_period
+  ON email_dispatch_log(user_id, job_kind, period_key);
 `;

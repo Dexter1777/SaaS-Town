@@ -31,11 +31,22 @@ export interface StoreDecisionEmailPayload {
   reason?: string;
 }
 
+export interface CommunityNotificationEmailPayload {
+  to: string;
+  displayName: string;
+  subject: string;
+  body: string;
+  ctaUrl?: string;
+  unsubscribeUrl: string;
+  unsubscribeAllUrl?: string;
+}
+
 export interface EmailService {
   sendVerificationEmail(payload: VerificationEmailPayload): Promise<void>;
   sendPasswordResetEmail(payload: PasswordResetEmailPayload): Promise<void>;
   sendNewLeadEmail(payload: NewLeadEmailPayload): Promise<void>;
   sendStoreDecisionEmail(payload: StoreDecisionEmailPayload): Promise<void>;
+  sendCommunityNotificationEmail(payload: CommunityNotificationEmailPayload): Promise<void>;
 }
 
 export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailService {
@@ -135,6 +146,29 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
             .join('\n');
 
       await deliver(payload.to, subject, text);
+    },
+
+    async sendCommunityNotificationEmail(payload) {
+      const footerLines = [
+        '---',
+        `Para deixar de receber este tipo de e-mail: ${payload.unsubscribeUrl}`,
+        payload.unsubscribeAllUrl
+          ? `Para cancelar todos os e-mails de comunidade: ${payload.unsubscribeAllUrl}`
+          : '',
+      ].filter(Boolean);
+
+      const text = [
+        `Olá, ${payload.displayName}!`,
+        '',
+        payload.body,
+        payload.ctaUrl ? `\nAcessar: ${payload.ctaUrl}` : '',
+        '',
+        ...footerLines,
+      ]
+        .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+        .join('\n');
+
+      await deliver(payload.to, payload.subject, text);
     },
   };
 }

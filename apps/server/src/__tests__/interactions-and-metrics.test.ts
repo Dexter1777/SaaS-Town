@@ -33,6 +33,7 @@ describe('store interactions, private leads/coupons security, and analytics metr
         });
       },
       async sendStoreDecisionEmail() {},
+      async sendCommunityNotificationEmail() {},
     };
 
     const ctx = await buildAppWithContext({

@@ -45,8 +45,12 @@ export interface InteractionRepository {
   findQuestionLeadById(id: string): Promise<{
     id: string;
     storeId: number;
+    storeSlug: string | null;
+    storeName: string | null;
+    authorId: string;
     kind: QuestionLeadKind;
     ownerId: string | null;
+    answer: string | null;
   } | null>;
   createQuestionOrLead(input: CreateQuestionLeadInput): Promise<FounderInboxItem>;
   answerOrModerateItem(id: string, patch: AnswerOrModerateInput): Promise<FounderInboxItem | null>;
@@ -247,8 +251,12 @@ export function createSqliteInteractionRepository(db: AppDatabase): InteractionR
         .select({
           id: storeQuestionsLeads.id,
           storeId: storeQuestionsLeads.storeId,
+          storeSlug: saasStores.slug,
+          storeName: saasStores.name,
+          authorId: storeQuestionsLeads.authorId,
           kind: storeQuestionsLeads.kind,
           ownerId: saasStores.ownerId,
+          answer: storeQuestionsLeads.answer,
         })
         .from(storeQuestionsLeads)
         .leftJoin(saasStores, eq(storeQuestionsLeads.storeId, saasStores.id))
@@ -262,8 +270,12 @@ export function createSqliteInteractionRepository(db: AppDatabase): InteractionR
       return {
         id: row.id,
         storeId: row.storeId,
+        storeSlug: row.storeSlug ?? null,
+        storeName: row.storeName ?? null,
+        authorId: row.authorId,
         kind: row.kind as QuestionLeadKind,
         ownerId: row.ownerId,
+        answer: row.answer ?? null,
       };
     },
 

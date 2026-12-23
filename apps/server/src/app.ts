@@ -30,6 +30,10 @@ import {
   createSqliteInteractionRepository,
   type InteractionRepository,
 } from './db/interactionRepository.js';
+import {
+  createSqliteNotificationRepository,
+  type NotificationRepository,
+} from './db/notificationRepository.js';
 import { createSqlitePlazaRepository, type PlazaRepository } from './db/plazaRepository.js';
 import { createSqliteSafetyRepository, type SafetyRepository } from './db/safetyRepository.js';
 import { runSeed } from './db/seed.js';
@@ -42,6 +46,7 @@ import { registerBadgeRoutes } from './routes/badge.js';
 import { registerCommunityRoutes } from './routes/community.js';
 import { registerFounderRoutes } from './routes/founder.js';
 import { registerInteractionsRoutes } from './routes/interactions.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
 import { registerPlazaRoutes } from './routes/plaza.js';
 import { registerSafetyRoutes } from './routes/safety.js';
@@ -50,6 +55,14 @@ import { registerVoiceRoutes } from './routes/voice.js';
 import { bootstrapAdminFromEnv } from './services/authService.js';
 import { createEmailService, type EmailService } from './services/emailService.js';
 import { DEFAULT_UPLOADS_DIR } from './services/logoService.js';
+import {
+  createNotificationScheduler,
+  type NotificationScheduler,
+} from './services/notificationScheduler.js';
+import {
+  createNotificationService,
+  type NotificationService,
+} from './services/notificationService.js';
 
 const DEFAULT_WEB_URL = 'http://localhost:5173';
 const DEFAULT_LOOPBACK_WEB_URL = 'http://127.0.0.1:5173';
@@ -75,6 +88,7 @@ export interface BuildAppOptions {
   interactionRepo?: InteractionRepository;
   plazaRepo?: PlazaRepository;
   communityRepo?: CommunityRepository;
+  notificationRepo?: NotificationRepository;
   emailService?: EmailService;
   databasePath?: string;
   uploadsDir?: string;
@@ -83,6 +97,7 @@ export interface BuildAppOptions {
   seedOnStart?: boolean;
   enableRealtime?: boolean;
   enableBillboardTimer?: boolean;
+  enableNotificationScheduler?: boolean;
   spaIndexHtmlPath?: string | null;
   cookieSecret?: string;
   features?: Partial<FeatureFlags>;
@@ -98,6 +113,9 @@ export interface BuiltAppContext {
   interactionRepo: InteractionRepository;
   plazaRepo: PlazaRepository;
   communityRepo: CommunityRepository;
+  notificationRepo: NotificationRepository;
+  notificationService: NotificationService;
+  notificationScheduler: NotificationScheduler;
   emailService: EmailService;
   billboardService: BillboardService;
   realtime: RealtimeController | null;
@@ -179,6 +197,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   let interactionRepo: InteractionRepository;
   let plazaRepo: PlazaRepository;
   let communityRepo: CommunityRepository;
+  let notificationRepo: NotificationRepository;
   let closeDb: (() => void) | null = null;
 
   if (
@@ -187,7 +206,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     options.authRepo &&
     options.interactionRepo &&
     options.plazaRepo &&
-    options.communityRepo
+    options.communityRepo &&
+    options.notificationRepo
   ) {
     storeRepo = options.storeRepo;
     safetyRepo = options.safetyRepo;
@@ -195,6 +215,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     interactionRepo = options.interactionRepo;
     plazaRepo = options.plazaRepo;
     communityRepo = options.communityRepo;
+    notificationRepo = options.notificationRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
@@ -204,6 +225,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     interactionRepo = options.interactionRepo ?? createSqliteInteractionRepository(dbClient.db);
     plazaRepo = options.plazaRepo ?? createSqlitePlazaRepository(dbClient.db);
     communityRepo = options.communityRepo ?? createSqliteCommunityRepository(dbClient.db);
+    notificationRepo = options.notificationRepo ?? createSqliteNotificationRepository(dbClient.db);
     closeDb = dbClient.close;
   }
 
@@ -234,15 +256,47 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
 
   const billboardService = createBillboardService({
     storeRepo,
+    plazaRepo,
     onRotated: realtime ? (payload) => realtime.emitBillboardsRotated(payload) : undefined,
+  });
+
+  const notificationService = createNotificationService({
+    notificationRepo,
+    authRepo,
+    safetyRepo,
+    emailService,
+    cookieSecret,
+    webUrl,
+    emitToUser: realtime
+      ? (userId, payload) => {
+          realtime.emitNotificationToUser(userId, payload);
+        }
+      : undefined,
+  });
+
+  const notificationScheduler = createNotificationScheduler({
+    notificationRepo,
+    notificationService,
+    authRepo,
+    communityRepo,
+    plazaRepo,
+    storeRepo,
+    emailService,
+    webUrl,
   });
 
   await billboardService.rotate();
   if (options.enableBillboardTimer !== false) {
     billboardService.start();
   }
+  const shouldStartNotificationScheduler =
+    options.enableNotificationScheduler ?? process.env.NODE_ENV !== 'test';
+  if (shouldStartNotificationScheduler) {
+    notificationScheduler.start();
+  }
 
   app.addHook('onClose', async () => {
+    notificationScheduler.stop();
     billboardService.stop();
     if (realtime) {
       await realtime.close();
@@ -299,6 +353,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     emailService,
     cookieSecret,
     features,
+    onStoreQuestionCreated: (input) => notificationService.notifyStoreQuestion(input),
+    onStoreQuestionAnswered: (input) => notificationService.notifyStoreQuestionAnswer(input),
   });
   registerAdminRoutes(app, {
     authRepo,
@@ -325,6 +381,17 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     onHelpfulCountChanged: realtime
       ? (userId) => realtime.refreshUserCommunityProfile(userId)
       : undefined,
+    onRequestsChanged: () => {
+      void billboardService.rotate();
+    },
+    onRequestCreated: (req) => notificationService.notifyTopicNewRequest({ request: req }),
+    onReplyCreated: ({ request, reply }) =>
+      notificationService.notifyPlazaReply({ request, reply }),
+  });
+  registerNotificationRoutes(app, {
+    authRepo,
+    notificationRepo,
+    cookieSecret,
   });
   registerCommunityRoutes(app, {
     authRepo,
@@ -401,6 +468,9 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     interactionRepo,
     plazaRepo,
     communityRepo,
+    notificationRepo,
+    notificationService,
+    notificationScheduler,
     emailService,
     billboardService,
     realtime,

@@ -41,6 +41,7 @@ describe('founder stores, logo upload security (Rule 6), and admin approval', ()
       async sendPasswordResetEmail() {},
       async sendNewLeadEmail() {},
       async sendStoreDecisionEmail() {},
+      async sendCommunityNotificationEmail() {},
     };
 
     const ctx = await buildAppWithContext({

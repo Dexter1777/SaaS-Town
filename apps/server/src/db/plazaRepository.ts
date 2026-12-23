@@ -42,6 +42,8 @@ export class PlazaConstraintError extends Error {
 
 export interface PlazaRepository {
   listRequests(filters?: PlazaRequestFilters | string): Promise<PlazaRequestItem[]>;
+  findRequestById(id: string): Promise<PlazaRequestItem | null>;
+  listUnansweredRequestsOlderThan(cutoffMs: number): Promise<PlazaRequestItem[]>;
   createRequest(authorId: string, input: CreatePlazaRequestInput): Promise<PlazaRequestItem>;
   createReply(
     requestId: string,
@@ -275,6 +277,23 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
         return mapped.filter((item) => item.replies.length === 0);
       }
       return mapped;
+    },
+
+    async findRequestById(id) {
+      return loadSingleRequest(id);
+    },
+
+    async listUnansweredRequestsOlderThan(cutoffMs) {
+      const all = await this.listRequests({ unanswered: true });
+      return all
+        .filter((item) => {
+          if (item.status !== 'open' || item.replies.length > 0) {
+            return false;
+          }
+          const createdMs = Date.parse(item.createdAt);
+          return Number.isFinite(createdMs) && createdMs <= cutoffMs;
+        })
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     },
 
     async createRequest(authorId, input) {

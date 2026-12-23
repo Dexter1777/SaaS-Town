@@ -41,13 +41,39 @@ export interface InteractionsRoutesOptions {
   emailService: EmailService;
   cookieSecret: string;
   features?: FeatureFlags;
+  onStoreQuestionCreated?: (input: {
+    storeId: number;
+    storeSlug: string;
+    storeName: string;
+    storeOwnerId: string | null;
+    questionId: string;
+    authorId: string;
+    authorName: string;
+    message: string;
+  }) => Promise<void> | void;
+  onStoreQuestionAnswered?: (input: {
+    questionId: string;
+    questionAuthorId: string;
+    storeOwnerId: string | null;
+    storeName: string;
+    storeSlug: string | null;
+    answer: string;
+  }) => Promise<void> | void;
 }
 
 export function registerInteractionsRoutes(
   app: FastifyInstance,
   options: InteractionsRoutesOptions,
 ): void {
-  const { authRepo, storeRepo, interactionRepo, emailService, cookieSecret } = options;
+  const {
+    authRepo,
+    storeRepo,
+    interactionRepo,
+    emailService,
+    cookieSecret,
+    onStoreQuestionCreated,
+    onStoreQuestionAnswered,
+  } = options;
   const features = options.features ?? DEFAULT_FEATURE_FLAGS;
   const actionRateLimiter = createRateLimiter({ max: 20, windowMs: 60_000 });
   const analyticsRateLimiter = createRateLimiter({
@@ -140,6 +166,17 @@ export function registerInteractionsRoutes(
           shareEmail: true,
         });
       }
+    } else if (!isLead) {
+      await onStoreQuestionCreated?.({
+        storeId: Number.parseInt(store.id, 10),
+        storeSlug: store.slug,
+        storeName: store.name,
+        storeOwnerId: store.ownerId || null,
+        questionId: item.id,
+        authorId: user.id,
+        authorName: user.displayName,
+        message: parsed.data.message,
+      });
     }
 
     return reply.code(201).send({ item });
@@ -171,6 +208,16 @@ export function registerInteractionsRoutes(
     }
 
     const item = await interactionRepo.answerOrModerateItem(params.data.id, parsed.data);
+    if (existing.kind === 'question' && parsed.data.answer && item?.answer) {
+      await onStoreQuestionAnswered?.({
+        questionId: existing.id,
+        questionAuthorId: existing.authorId,
+        storeOwnerId: existing.ownerId,
+        storeName: existing.storeName ?? 'Loja',
+        storeSlug: existing.storeSlug,
+        answer: item.answer,
+      });
+    }
     return { item };
   });
 
