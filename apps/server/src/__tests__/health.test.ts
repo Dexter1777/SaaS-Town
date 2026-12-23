@@ -114,9 +114,19 @@ describe('server seed and health endpoint', () => {
       expect(rootRes.headers['content-type']).toContain('text/html');
       expect(rootRes.body).toContain('<div id="root"></div>');
 
-      const assetRes = await app.inject({ method: 'GET', url: `/assets/${jsAsset}` });
+      const assetRes = await app.inject({
+        method: 'GET',
+        url: `/assets/${jsAsset}`,
+        headers: {
+          host: 'saas-town.onrender.com',
+          origin: 'https://saas-town.onrender.com',
+        },
+      });
       expect(assetRes.statusCode).toBe(200);
       expect(assetRes.headers['content-type']).toContain('application/javascript');
+      expect(assetRes.headers['access-control-allow-origin']).toBe(
+        'https://saas-town.onrender.com',
+      );
 
       const missingApiRes = await app.inject({ method: 'GET', url: '/api/does-not-exist' });
       expect(missingApiRes.statusCode).toBe(404);

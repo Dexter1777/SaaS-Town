@@ -1239,7 +1239,8 @@ export function attachSocketServer(
 ): RealtimeController {
   const { allowedOrigins, storeRepo, safetyRepo, authRepo, communityRepo, cookieSecret, features } =
     options;
-  const normalizeOrigin = (origin: string): string => origin.replace(/\/+$/, '');
+  const normalizeOrigin = (origin: string): string =>
+    origin.trim().toLowerCase().replace(/\/+$/, '');
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
     cors: {
@@ -1248,7 +1249,7 @@ export function attachSocketServer(
           callback(null, true);
           return;
         }
-        callback(new Error('Origin not allowed by CORS'), false);
+        callback(null, false);
       },
       credentials: true,
       methods: ['GET', 'POST'],

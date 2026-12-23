@@ -135,15 +135,30 @@ export interface BuiltAppContext {
 }
 
 function normalizeOrigin(origin: string): string {
-  return origin.replace(/\/+$/, '');
+  return origin.trim().toLowerCase().replace(/\/+$/, '');
 }
 
-function buildAllowedOrigins(webUrl: string): Set<string> {
-  return new Set<string>([
+function extractRequestHost(headers: Record<string, unknown>): string | null {
+  const raw = headers['x-forwarded-host'] ?? headers.host;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const first = value.split(',')[0]?.trim().toLowerCase();
+  return first || null;
+}
+
+function buildAllowedOrigins(webUrl: string, env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const origins = new Set<string>([
     normalizeOrigin(webUrl),
     normalizeOrigin(DEFAULT_WEB_URL),
     normalizeOrigin(DEFAULT_LOOPBACK_WEB_URL),
   ]);
+  const renderExternalUrl = env.RENDER_EXTERNAL_URL?.trim();
+  if (renderExternalUrl) {
+    origins.add(normalizeOrigin(renderExternalUrl));
+  }
+  return origins;
 }
 
 function resolveDefaultWebDistDir(): string | null {
@@ -175,20 +190,31 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   });
 
-  const webUrl = options.webUrl ?? process.env.WEB_URL ?? DEFAULT_WEB_URL;
+  const webUrl =
+    options.webUrl?.trim() ||
+    process.env.WEB_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL?.trim() ||
+    DEFAULT_WEB_URL;
   const uploadsDir = options.uploadsDir ?? process.env.UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR;
   const allowedOrigins = buildAllowedOrigins(webUrl);
 
   await app.register(cors, {
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.has(normalizeOrigin(origin))) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error('Origin not allowed by CORS'), false);
+    delegator(request, callback) {
+      const rawOrigin = request.headers.origin;
+      const normalized = typeof rawOrigin === 'string' ? normalizeOrigin(rawOrigin) : null;
+      const reqHost = extractRequestHost(request.headers as Record<string, unknown>);
+      const isSameOrigin =
+        normalized !== null &&
+        reqHost !== null &&
+        (normalized === `https://${reqHost}` || normalized === `http://${reqHost}`);
+      const isAllowed = !normalized || allowedOrigins.has(normalized) || isSameOrigin;
+
+      callback(null, {
+        origin: isAllowed,
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      });
     },
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
   await app.register(cookie, {
