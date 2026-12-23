@@ -170,7 +170,7 @@ describe('voice config, authoritative VoiceManager, and office presence', () => 
             skin: 'emerald',
             intentTag: 'Founder',
           },
-          { id: `u${i}`, displayName: `User${i}`, role: 'member' },
+          { id: `u${i}`, displayName: `User${i}`, role: 'member', emailVerified: true },
         );
         handlers.registry.move(`s-u${i}`, { x: 240, y: 594 }, 'up', false, clockMs);
       }

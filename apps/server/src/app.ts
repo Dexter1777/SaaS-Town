@@ -6,6 +6,7 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import {
+  type FeatureFlags,
   type HealthResponse,
   LOGO_MAX_BYTES,
   STREET_1_ID,
@@ -13,6 +14,12 @@ import {
   STREET_1_NAME,
 } from '@saas-town/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
+import {
+  assertProductionEnv,
+  parseTrustProxy,
+  readIpHashRetentionHours,
+  resolveFeatureFlags,
+} from './config/features.js';
 import { type AuthRepository, createSqliteAuthRepository } from './db/authRepository.js';
 import { createDatabase } from './db/client.js';
 import {
@@ -71,6 +78,10 @@ export interface BuildAppOptions {
   enableRealtime?: boolean;
   enableBillboardTimer?: boolean;
   spaIndexHtmlPath?: string | null;
+  cookieSecret?: string;
+  features?: Partial<FeatureFlags>;
+  enforceProductionEnv?: boolean;
+  ipHashRetentionHours?: number;
 }
 
 export interface BuiltAppContext {
@@ -83,6 +94,8 @@ export interface BuiltAppContext {
   emailService: EmailService;
   billboardService: BillboardService;
   realtime: RealtimeController | null;
+  features: FeatureFlags;
+  cookieSecret: string;
 }
 
 function normalizeOrigin(origin: string): string {
@@ -109,8 +122,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 }
 
 export async function buildAppWithContext(options: BuildAppOptions = {}): Promise<BuiltAppContext> {
+  if (options.enforceProductionEnv !== false) {
+    assertProductionEnv(process.env);
+  }
+
+  const cookieSecret =
+    options.cookieSecret?.trim() ||
+    process.env.COOKIE_SECRET?.trim() ||
+    randomBytes(32).toString('hex');
+  const features = resolveFeatureFlags(options.features, process.env);
+  const ipHashRetentionHours =
+    options.ipHashRetentionHours ?? readIpHashRetentionHours(process.env);
+
   const app = Fastify({
     logger: options.logger ?? false,
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   });
 
   const webUrl = options.webUrl ?? process.env.WEB_URL ?? DEFAULT_WEB_URL;
@@ -130,7 +156,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   });
 
   await app.register(cookie, {
-    secret: process.env.COOKIE_SECRET?.trim() || randomBytes(32).toString('hex'),
+    secret: cookieSecret,
   });
 
   await app.register(multipart, {
@@ -162,12 +188,15 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
-    safetyRepo = options.safetyRepo ?? createSqliteSafetyRepository(dbClient.db);
+    safetyRepo =
+      options.safetyRepo ?? createSqliteSafetyRepository(dbClient.db, ipHashRetentionHours);
     authRepo = options.authRepo ?? createSqliteAuthRepository(dbClient.db);
     interactionRepo = options.interactionRepo ?? createSqliteInteractionRepository(dbClient.db);
     plazaRepo = options.plazaRepo ?? createSqlitePlazaRepository(dbClient.db);
     closeDb = dbClient.close;
   }
+
+  await safetyRepo.purgeExpiredIpHashes(ipHashRetentionHours);
 
   const emailService = options.emailService ?? createEmailService();
 
@@ -186,6 +215,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
           storeRepo,
           safetyRepo,
           authRepo,
+          cookieSecret,
+          features,
           initialUnlockedBlocks,
         });
 
@@ -237,6 +268,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
   });
   registerStoresRoutes(app, storeRepo, {
+    features,
     getBillboards: () => billboardService.getActiveSlots(),
     getDistrictOnlineCounts: realtime ? () => realtime.getDistrictOnlineCounts() : undefined,
   });
@@ -253,6 +285,8 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     storeRepo,
     interactionRepo,
     emailService,
+    cookieSecret,
+    features,
   });
   registerAdminRoutes(app, {
     authRepo,
@@ -260,6 +294,11 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     safetyRepo,
     interactionRepo,
     plazaRepo,
+    emailService,
+    getActorIpHash: realtime ? (actorKey) => realtime.getActorIpHash(actorKey) : undefined,
+    onModerateActor: realtime
+      ? (actorKey, payload) => realtime.kickActorSockets(actorKey, payload)
+      : undefined,
     onStoreCreated: realtime ? (store) => realtime.emitStoreCreated(store) : undefined,
     onStoreUpdated: realtime ? (store) => realtime.emitStoreUpdated(store) : undefined,
     onStoreRemoved: realtime ? (payload) => realtime.emitStoreRemoved(payload) : undefined,
@@ -278,7 +317,10 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     getOfficePresence: (slug) => realtime?.getOfficePresence(slug),
   });
   registerSafetyRoutes(app, {
+    authRepo,
     safetyRepo,
+    cookieSecret,
+    getChatMessageById: realtime ? (id) => realtime.getChatMessageById(id) : undefined,
     onBlockUpdated: realtime
       ? (actorA, actorB) => realtime.notifyBlockUpdated(actorA, actorB)
       : undefined,
@@ -334,5 +376,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     emailService,
     billboardService,
     realtime,
+    features,
+    cookieSecret,
   };
 }

@@ -3,11 +3,21 @@ import {
   CHAT_BUBBLE_MAX_LENGTH,
   CHAT_MAX_LENGTH,
   CHAT_RATE_LIMIT_MS,
+  CHAT_SERVER_BUFFER_MAX,
   type ChatErrorCode,
   type ChatMessagePayload,
   truncateBubbleText,
 } from '@saas-town/shared';
 import type { PlayerRecord } from './playerRegistry.js';
+
+export interface BufferedChatMessage {
+  id: string;
+  senderKey: string;
+  senderName: string;
+  roomId: string;
+  text: string;
+  timestamp: string;
+}
 
 export type ChatSubmitResult =
   | {
@@ -23,6 +33,31 @@ export type ChatSubmitResult =
 
 export class ChatService {
   private readonly lastSentByActor = new Map<string, number>();
+  private readonly buffer: BufferedChatMessage[] = [];
+  private readonly bufferById = new Map<string, BufferedChatMessage>();
+
+  getMessageById(id: string): BufferedChatMessage | undefined {
+    return this.bufferById.get(id);
+  }
+
+  private recordMessage(message: ChatMessagePayload): void {
+    const entry: BufferedChatMessage = {
+      id: message.id,
+      senderKey: message.senderKey,
+      senderName: message.senderName,
+      roomId: message.roomId,
+      text: message.text,
+      timestamp: message.timestamp,
+    };
+    this.buffer.push(entry);
+    this.bufferById.set(entry.id, entry);
+    while (this.buffer.length > CHAT_SERVER_BUFFER_MAX) {
+      const evicted = this.buffer.shift();
+      if (evicted) {
+        this.bufferById.delete(evicted.id);
+      }
+    }
+  }
 
   submit(sender: PlayerRecord, rawText: unknown, nowMs: number = Date.now()): ChatSubmitResult {
     if (typeof rawText !== 'string') {
@@ -65,18 +100,21 @@ export class ChatService {
 
     this.lastSentByActor.set(sender.actorKey, nowMs);
 
+    const message: ChatMessagePayload = {
+      id: randomUUID(),
+      senderKey: sender.actorKey,
+      senderName: sender.displayName,
+      senderSkin: sender.skin,
+      roomId: sender.roomId,
+      text,
+      bubbleText: truncateBubbleText(text, CHAT_BUBBLE_MAX_LENGTH),
+      timestamp: new Date(nowMs).toISOString(),
+    };
+    this.recordMessage(message);
+
     return {
       ok: true,
-      message: {
-        id: randomUUID(),
-        senderKey: sender.actorKey,
-        senderName: sender.displayName,
-        senderSkin: sender.skin,
-        roomId: sender.roomId,
-        text,
-        bubbleText: truncateBubbleText(text, CHAT_BUBBLE_MAX_LENGTH),
-        timestamp: new Date(nowMs).toISOString(),
-      },
+      message,
     };
   }
 }

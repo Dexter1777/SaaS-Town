@@ -5,7 +5,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   INTENT_TAG_MAX_LENGTH,
   type StoreRemovedPayload,
-  sanitizeDisplayName,
+  validateDisplayName,
 } from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -103,13 +103,18 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRoutesOpti
       });
     }
 
+    const displayNameValidation = validateDisplayName(parsed.data.displayName);
+    if (!displayNameValidation.ok) {
+      return reply.code(400).send({ error: displayNameValidation.reason });
+    }
+
     const existing = await authRepo.findUserByEmail(parsed.data.email);
     if (existing) {
       return reply.code(409).send({ error: 'Ja existe uma conta com este e-mail.' });
     }
 
     const policyVersion = parsed.data.policyVersion?.trim() || CONSENT_POLICY_VERSION;
-    const displayName = sanitizeDisplayName(parsed.data.displayName, 'Visitante');
+    const displayName = displayNameValidation.value;
     const skin: AvatarSkinId = parsed.data.skin ?? 'indigo';
     const intentTag = parsed.data.intentTag?.trim() || 'Visitante';
 

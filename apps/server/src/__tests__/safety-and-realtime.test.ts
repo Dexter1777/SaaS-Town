@@ -1,9 +1,11 @@
+import cookie from '@fastify/cookie';
 import {
   CHAT_BUBBLE_MAX_LENGTH,
   CHAT_MAX_LENGTH,
   CHAT_RADIUS_PX,
   type ChatMessagePayload,
   FLOWCRM_INTERIOR_LAYOUT,
+  GUEST_COOKIE_NAME,
   type PlayerPositionCorrectedPayload,
   type RoomId,
   type SafetyBlockUpdatedPayload,
@@ -12,6 +14,7 @@ import {
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildAppWithContext } from '../app.js';
+import { createSqliteAuthRepository } from '../db/authRepository.js';
 import { createDatabase } from '../db/client.js';
 import { createSqliteSafetyRepository } from '../db/safetyRepository.js';
 import { runSeed } from '../db/seed.js';
@@ -20,6 +23,7 @@ import { ChatService } from '../realtime/chatService.js';
 import { type PlayerRecord, PlayerRegistry } from '../realtime/playerRegistry.js';
 import { createRealtimeHandlers, type RealtimeTransport } from '../realtime/socketServer.js';
 import { registerSafetyRoutes } from '../routes/safety.js';
+import { signGuestActorKey } from '../services/guestIdentity.js';
 
 function makePlayerRecord(overrides: Partial<PlayerRecord> = {}): PlayerRecord {
   return {
@@ -142,25 +146,41 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
     try {
       expect(ctx.realtime).not.toBeNull();
 
+      // Sem cookie -> 401
+      const unauthBlock = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/blocks',
+        payload: { blockedKey: 'user-b' },
+      });
+      expect(unauthBlock.statusCode).toBe(401);
+
+      const guestRes = await ctx.app.inject({ method: 'GET', url: '/api/session/guest' });
+      expect(guestRes.statusCode).toBe(200);
+      const guestActorKey = guestRes.json<{ actorKey: string }>().actorKey;
+      const guestCookie = String(guestRes.headers['set-cookie']).split(';')[0] ?? '';
+
       const selfBlock = await ctx.app.inject({
         method: 'POST',
         url: '/api/blocks',
-        payload: { blockerKey: 'user-a', blockedKey: 'user-a' },
+        headers: { cookie: guestCookie },
+        payload: { blockedKey: guestActorKey },
       });
       expect(selfBlock.statusCode).toBe(400);
 
       const blockRes = await ctx.app.inject({
         method: 'POST',
         url: '/api/blocks',
-        payload: { blockerKey: 'user-a', blockedKey: 'user-b' },
+        headers: { cookie: guestCookie },
+        payload: { blockedKey: 'user-b' },
       });
       expect(blockRes.statusCode).toBe(201);
-      expect(await ctx.safetyRepo.isBlockedBetween('user-a', 'user-b')).toBe(true);
-      expect(await ctx.safetyRepo.isBlockedBetween('user-b', 'user-a')).toBe(true);
+      expect(await ctx.safetyRepo.isBlockedBetween(guestActorKey, 'user-b')).toBe(true);
+      expect(await ctx.safetyRepo.isBlockedBetween('user-b', guestActorKey)).toBe(true);
 
       const listRes = await ctx.app.inject({
         method: 'GET',
-        url: '/api/blocks?actorKey=user-a',
+        url: '/api/blocks',
+        headers: { cookie: guestCookie },
       });
       expect(listRes.statusCode).toBe(200);
       expect(listRes.json<{ blockedKeys: string[] }>().blockedKeys).toEqual(['user-b']);
@@ -168,19 +188,20 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
       const unblockRes = await ctx.app.inject({
         method: 'DELETE',
         url: '/api/blocks',
-        payload: { blockerKey: 'user-a', blockedKey: 'user-b' },
+        headers: { cookie: guestCookie },
+        payload: { blockedKey: 'user-b' },
       });
       expect(unblockRes.statusCode).toBe(200);
-      expect(await ctx.safetyRepo.isBlockedBetween('user-a', 'user-b')).toBe(false);
+      expect(await ctx.safetyRepo.isBlockedBetween(guestActorKey, 'user-b')).toBe(false);
 
       const reportRes = await ctx.app.inject({
         method: 'POST',
         url: '/api/reports',
+        headers: { cookie: guestCookie },
         payload: {
-          reporterKey: 'anon-visitor-1',
           targetType: 'chat_message',
           targetId: 'msg-123',
-          contextSnapshot: 'spam text',
+          contextSnapshot: 'client forged text',
           reason: 'Spam no chat da rua',
         },
       });
@@ -191,7 +212,10 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
       const storedReports = await ctx.safetyRepo.listReports();
       expect(storedReports).toHaveLength(1);
       expect(storedReports[0]?.id).toBe(reportBody.id);
-      expect(storedReports[0]?.reporterKey).toBe('anon-visitor-1');
+      expect(storedReports[0]?.reporterKey).toBe(guestActorKey);
+      expect(storedReports[0]?.contextSnapshot).toBe(
+        '[mensagem não encontrada no buffer recente do servidor]',
+      );
     } finally {
       await ctx.app.close();
     }
@@ -201,6 +225,8 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
     const client = createDatabase(':memory:');
     const storeRepo = createSqliteStoreRepository(client.db);
     const safetyRepo = createSqliteSafetyRepository(client.db);
+    const authRepo = createSqliteAuthRepository(client.db);
+    const testSecret = 'test-secret-key-with-at-least-32-chars-0001';
     await runSeed(storeRepo);
 
     let clockMs = 10_000;
@@ -213,26 +239,34 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
     });
 
     const blockApp = Fastify({ logger: false });
+    await blockApp.register(cookie, { secret: testSecret });
     registerSafetyRoutes(blockApp, {
+      authRepo,
       safetyRepo,
+      cookieSecret: testSecret,
+      getChatMessageById: (id) => handlers.getChatMessageById(id),
       onBlockUpdated: (a, b) => handlers.notifyBlockUpdated(a, b),
     });
 
+    const aliceKey = 'guest:alice';
+    const bobKey = 'guest:bob';
+    const aliceCookie = `${GUEST_COOKIE_NAME}=${signGuestActorKey(aliceKey, testSecret)}`;
+
     try {
       await handlers.handleJoin('s-alice', {
-        actorKey: 'alice',
+        actorKey: aliceKey,
         displayName: 'Alice',
         skin: 'indigo',
         intentTag: 'Founder',
       });
       await handlers.handleJoin('s-bob', {
-        actorKey: 'bob',
+        actorKey: bobKey,
         displayName: 'Bob',
         skin: 'emerald',
         intentTag: 'Agência',
       });
       await handlers.handleJoin('s-carol', {
-        actorKey: 'carol',
+        actorKey: 'guest:carol',
         displayName: 'Carol',
         skin: 'coral',
         intentTag: 'Visitante',
@@ -263,17 +297,18 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
       const blockRes = await blockApp.inject({
         method: 'POST',
         url: '/api/blocks',
-        payload: { blockerKey: 'alice', blockedKey: 'bob' },
+        headers: { cookie: aliceCookie },
+        payload: { blockedKey: bobKey },
       });
       expect(blockRes.statusCode).toBe(201);
       expect(
         fake.getEvents<SafetyBlockUpdatedPayload>('s-alice', 'safety:block_updated')[0]
           ?.blockedActorKeys,
-      ).toEqual(['bob']);
+      ).toEqual([bobKey]);
       expect(
         fake.getEvents<SafetyBlockUpdatedPayload>('s-bob', 'safety:block_updated')[0]
           ?.blockedActorKeys,
-      ).toEqual(['alice']);
+      ).toEqual([aliceKey]);
 
       fake.clearEvents();
       clockMs += 1_500;
@@ -282,19 +317,20 @@ describe('safety REST endpoints and authoritative realtime rules', () => {
       expect(
         fake
           .getEvents<ChatMessagePayload>('s-bob', 'chat:message')
-          .filter((m) => m.senderKey === 'alice'),
+          .filter((m) => m.senderKey === aliceKey),
       ).toHaveLength(0);
       expect(
         fake
           .getEvents<ChatMessagePayload>('s-alice', 'chat:message')
-          .filter((m) => m.senderKey === 'bob'),
+          .filter((m) => m.senderKey === bobKey),
       ).toHaveLength(0);
 
       // Desbloqueio restaura entrega
       await blockApp.inject({
         method: 'DELETE',
         url: '/api/blocks',
-        payload: { blockerKey: 'alice', blockedKey: 'bob' },
+        headers: { cookie: aliceCookie },
+        payload: { blockedKey: bobKey },
       });
       fake.clearEvents();
       clockMs += 1_500;

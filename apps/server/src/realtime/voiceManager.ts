@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   BLOCK0_LAYOUT,
+  DEFAULT_FEATURE_FLAGS,
+  type FeatureFlags,
   isStreetVoiceRoom,
   isValidVoiceRoomId,
   parseOfficeVoiceSlug,
   parsePlazaVoiceTableId,
   STREET_ROOM_ID,
+  VOICE_INVITE_RATE_LIMIT_MS,
   VOICE_MAX_PARTICIPANTS,
   VOICE_TABLE_MAX_DISTANCE_PX,
   type VoiceErrorCode,
@@ -40,6 +43,7 @@ export interface VoiceManagerOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   transport: RealtimeTransport;
+  features?: FeatureFlags;
   now?: () => number;
 }
 
@@ -75,11 +79,13 @@ export interface VoiceManager {
 
 export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
   const { registry, storeRepo, safetyRepo, transport } = options;
+  const features = options.features ?? DEFAULT_FEATURE_FLAGS;
   const now = options.now ?? (() => Date.now());
 
   const rooms = new Map<VoiceRoomId, Map<string, VoiceMemberInternal>>();
   const actorToRoom = new Map<string, VoiceRoomId>();
   const invites = new Map<string, PendingInvite>();
+  const lastInviteAtByActor = new Map<string, number>();
 
   const emitError = (socketId: string, code: VoiceErrorCode, message: string): void => {
     transport.emitToSocket(socketId, 'voice:error', { code, message });
@@ -295,8 +301,30 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       return;
     }
 
+    if (!sender.authUser.emailVerified) {
+      emitError(socketId, 'AUTH_REQUIRED', 'Verifique seu e-mail para usar a voz.');
+      return;
+    }
+
     if (!isValidVoiceRoomId(payload.voiceRoomId)) {
       emitError(socketId, 'INVALID_ZONE', 'Zona de voz inválida.');
+      return;
+    }
+
+    if (isStreetVoiceRoom(payload.voiceRoomId) && !features.streetVoice) {
+      emitError(socketId, 'INVALID_ZONE', 'Voz na rua desativada neste modo da comunidade.');
+      return;
+    }
+
+    const currentMs = now();
+    const lastInviteAt = lastInviteAtByActor.get(sender.actorKey);
+    if (lastInviteAt !== undefined && currentMs - lastInviteAt < VOICE_INVITE_RATE_LIMIT_MS) {
+      const message = 'Aguarde alguns segundos antes de enviar outro convite de voz.';
+      transport.emitToSocket(socketId, 'player:rate_limited', {
+        action: 'voice_invite',
+        message,
+      });
+      emitError(socketId, 'TARGET_UNAVAILABLE', message);
       return;
     }
 
@@ -314,7 +342,7 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       }
     } else {
       const sameRoomPlayers = registry.listByRoom(sender.roomId, sender.socketId);
-      target = sameRoomPlayers.find((p) => Boolean(p.authUser));
+      target = sameRoomPlayers.find((p) => Boolean(p.authUser?.emailVerified));
       if (!target) {
         emitError(socketId, 'TARGET_UNAVAILABLE', 'Nenhuma pessoa autenticada próxima.');
         return;
@@ -337,6 +365,7 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       return;
     }
 
+    lastInviteAtByActor.set(sender.actorKey, currentMs);
     const inviteId = randomUUID();
     invites.set(inviteId, {
       inviteId,
@@ -371,8 +400,18 @@ export function createVoiceManager(options: VoiceManagerOptions): VoiceManager {
       return;
     }
 
+    if (!acceptor.authUser.emailVerified) {
+      emitError(socketId, 'AUTH_REQUIRED', 'Verifique seu e-mail para usar a voz.');
+      return;
+    }
+
     if (!isValidVoiceRoomId(payload.voiceRoomId)) {
       emitError(socketId, 'INVALID_ZONE', 'Zona de voz inválida.');
+      return;
+    }
+
+    if (isStreetVoiceRoom(payload.voiceRoomId) && !features.streetVoice) {
+      emitError(socketId, 'INVALID_ZONE', 'Voz na rua desativada neste modo da comunidade.');
       return;
     }
 

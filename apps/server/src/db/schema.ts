@@ -154,13 +154,27 @@ export const reports = sqliteTable('reports', {
   reporterKey: text('reporter_key').notNull(),
   targetType: text('target_type').notNull(),
   targetId: text('target_id').notNull(),
+  targetActorKey: text('target_actor_key'),
   contextSnapshot: text('context_snapshot').notNull(),
   reason: text('reason').notNull(),
   status: text('status').notNull().default('open'),
+  resolutionAction: text('resolution_action'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 export type ReportRow = typeof reports.$inferSelect;
+
+export const moderationSanctions = sqliteTable('moderation_sanctions', {
+  id: text('id').primaryKey(),
+  targetActorKey: text('target_actor_key').notNull(),
+  targetUserId: text('target_user_id'),
+  ipHash: text('ip_hash'),
+  action: text('action').notNull(),
+  reason: text('reason').notNull(),
+  expiresAt: text('expires_at'),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const plazaRequests = sqliteTable('plaza_requests', {
   id: text('id').primaryKey(),
@@ -346,9 +360,25 @@ export const CREATE_REPORTS_TABLE_SQL = `
     reporter_key TEXT NOT NULL,
     target_type TEXT NOT NULL,
     target_id TEXT NOT NULL,
+    target_actor_key TEXT,
     context_snapshot TEXT NOT NULL,
     reason TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open',
+    resolution_action TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`;
+
+export const CREATE_MODERATION_SANCTIONS_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS moderation_sanctions (
+    id TEXT PRIMARY KEY,
+    target_actor_key TEXT NOT NULL,
+    target_user_id TEXT,
+    ip_hash TEXT,
+    action TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    expires_at TEXT,
+    created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `;

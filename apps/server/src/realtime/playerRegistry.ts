@@ -12,12 +12,14 @@ export interface SocketAuthUser {
   id: string;
   displayName: string;
   role: UserRole;
+  emailVerified: boolean;
 }
 
 export interface PlayerRecord extends PlayerSnapshot {
   socketId: string;
   lastMoveAtMs: number;
   authUser?: SocketAuthUser | null;
+  ipHash?: string | null;
 }
 
 export class PlayerRegistry {
@@ -200,6 +202,7 @@ export class PlayerRegistry {
       direction: record.direction,
       isMoving: record.isMoving,
       roomId: record.roomId,
+      serverRole: record.authUser ? record.authUser.role : null,
     };
   }
 

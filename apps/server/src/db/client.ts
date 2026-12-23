@@ -5,6 +5,7 @@ import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3'
 import * as schema from './schema.js';
 import {
   CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL,
+  CREATE_MODERATION_SANCTIONS_TABLE_SQL,
   CREATE_PHASE2_TABLES_SQL,
   CREATE_PHASE3_TABLES_SQL,
   CREATE_PHASE4_TABLES_SQL,
@@ -75,6 +76,18 @@ function ensureSaasStoresColumns(sqlite: Database.Database): void {
   }
 }
 
+function ensureReportsColumns(sqlite: Database.Database): void {
+  const columns = sqlite.pragma('table_info(reports)') as TableColumnInfo[];
+  const existing = new Set(columns.map((col) => col.name));
+
+  if (!existing.has('target_actor_key')) {
+    sqlite.exec('ALTER TABLE reports ADD COLUMN target_actor_key TEXT;');
+  }
+  if (!existing.has('resolution_action')) {
+    sqlite.exec('ALTER TABLE reports ADD COLUMN resolution_action TEXT;');
+  }
+}
+
 export function createDatabase(
   databasePath: string = process.env.DATABASE_PATH ?? DEFAULT_DATABASE_PATH,
 ): DatabaseClient {
@@ -100,6 +113,8 @@ export function createDatabase(
   sqlite.exec(CREATE_PHASE4_TABLES_SQL);
   sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);
+  ensureReportsColumns(sqlite);
+  sqlite.exec(CREATE_MODERATION_SANCTIONS_TABLE_SQL);
 
   const db = drizzle(sqlite, { schema });
 

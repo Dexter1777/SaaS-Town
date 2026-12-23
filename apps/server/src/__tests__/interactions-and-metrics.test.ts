@@ -32,6 +32,7 @@ describe('store interactions, private leads/coupons security, and analytics metr
           contactEmail: payload.contactEmail,
         });
       },
+      async sendStoreDecisionEmail() {},
     };
 
     const ctx = await buildAppWithContext({
@@ -39,6 +40,12 @@ describe('store interactions, private leads/coupons security, and analytics metr
       logger: false,
       enableRealtime: false,
       emailService: emailSpy,
+      features: {
+        coupons: true,
+        privateLeads: true,
+        streetVoice: false,
+        conversionMetrics: true,
+      },
     });
 
     try {
@@ -181,15 +188,22 @@ describe('store interactions, private leads/coupons security, and analytics metr
         headers: { cookie: visitorCookie },
       });
 
+      const guest1Res = await ctx.app.inject({ method: 'GET', url: '/api/session/guest' });
+      const guest1Cookie = String(guest1Res.headers['set-cookie']).split(';')[0] ?? '';
+      const guest2Res = await ctx.app.inject({ method: 'GET', url: '/api/session/guest' });
+      const guest2Cookie = String(guest2Res.headers['set-cookie']).split(';')[0] ?? '';
+
       const visit1 = await ctx.app.inject({
         method: 'POST',
         url: `/api/stores/${created.id}/analytics`,
-        payload: { eventType: 'visit', actorKey: 'guest-abc' },
+        headers: { cookie: guest1Cookie },
+        payload: { eventType: 'visit', actorKey: 'spoofed-a' },
       });
       const visit2 = await ctx.app.inject({
         method: 'POST',
         url: `/api/stores/${created.id}/analytics`,
-        payload: { eventType: 'visit', actorKey: 'guest-abc' },
+        headers: { cookie: guest1Cookie },
+        payload: { eventType: 'visit', actorKey: 'spoofed-b' },
       });
       expect(visit1.json<{ recorded: boolean }>().recorded).toBe(true);
       expect(visit2.json<{ recorded: boolean }>().recorded).toBe(false);
@@ -198,7 +212,8 @@ describe('store interactions, private leads/coupons security, and analytics metr
       await ctx.app.inject({
         method: 'POST',
         url: `/api/stores/${created.id}/analytics`,
-        payload: { eventType: 'visit', actorKey: 'guest-xyz' },
+        headers: { cookie: guest2Cookie },
+        payload: { eventType: 'visit', actorKey: 'spoofed-a' },
       });
 
       // Non-owner cannot read dashboard

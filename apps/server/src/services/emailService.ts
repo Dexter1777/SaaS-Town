@@ -23,15 +23,25 @@ export interface NewLeadEmailPayload {
   shareEmail: boolean;
 }
 
+export interface StoreDecisionEmailPayload {
+  to: string;
+  ownerName: string;
+  storeName: string;
+  decision: 'approved' | 'rejected';
+  reason?: string;
+}
+
 export interface EmailService {
   sendVerificationEmail(payload: VerificationEmailPayload): Promise<void>;
   sendPasswordResetEmail(payload: PasswordResetEmailPayload): Promise<void>;
   sendNewLeadEmail(payload: NewLeadEmailPayload): Promise<void>;
+  sendStoreDecisionEmail(payload: StoreDecisionEmailPayload): Promise<void>;
 }
 
 export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailService {
   const host = env.SMTP_HOST?.trim();
   const from = env.SMTP_FROM?.trim() || 'SaaS Town <noreply@saastown.local>';
+  const isProduction = env.NODE_ENV === 'production';
 
   let transporter: Transporter | null = null;
   if (host) {
@@ -46,24 +56,30 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
     });
   }
 
+  const deliver = async (to: string, subject: string, text: string): Promise<void> => {
+    if (transporter) {
+      await transporter.sendMail({ from, to, subject, text });
+      return;
+    }
+    if (isProduction) {
+      throw new Error('SMTP_HOST nao configurado em producao; envio de e-mail recusado.');
+    }
+    console.info(`[email:dev] To: ${to} | Subject: ${subject}\n${text}`);
+  };
+
   return {
     async sendVerificationEmail(payload) {
       const subject = 'Confirme seu e-mail no SaaS Town';
       const text = [
         `Ola, ${payload.displayName}!`,
         '',
-        'Confirme seu e-mail para liberar o cadastro de lojas no SaaS Town:',
+        'Confirme seu e-mail para liberar o cadastro de lojas e voz no SaaS Town:',
         payload.verifyUrl,
         '',
         `Token (dev): ${payload.token}`,
       ].join('\n');
 
-      if (transporter) {
-        await transporter.sendMail({ from, to: payload.to, subject, text });
-        return;
-      }
-
-      console.info(`[email:dev] To: ${payload.to} | Subject: ${subject}\n${text}`);
+      await deliver(payload.to, subject, text);
     },
 
     async sendPasswordResetEmail(payload) {
@@ -77,12 +93,7 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
         `Token (dev): ${payload.token}`,
       ].join('\n');
 
-      if (transporter) {
-        await transporter.sendMail({ from, to: payload.to, subject, text });
-        return;
-      }
-
-      console.info(`[email:dev] To: ${payload.to} | Subject: ${subject}\n${text}`);
+      await deliver(payload.to, subject, text);
     },
 
     async sendNewLeadEmail(payload) {
@@ -100,12 +111,30 @@ export function createEmailService(env: NodeJS.ProcessEnv = process.env): EmailS
         payload.message,
       ].join('\n');
 
-      if (transporter) {
-        await transporter.sendMail({ from, to: payload.to, subject, text });
-        return;
-      }
+      await deliver(payload.to, subject, text);
+    },
 
-      console.info(`[email:dev] To: ${payload.to} | Subject: ${subject}\n${text}`);
+    async sendStoreDecisionEmail(payload) {
+      const approved = payload.decision === 'approved';
+      const subject = approved
+        ? `Sua loja ${payload.storeName} foi aprovada — SaaS Town`
+        : `Atualizacao sobre sua loja ${payload.storeName} — SaaS Town`;
+      const text = approved
+        ? [
+            `Ola, ${payload.ownerName}!`,
+            '',
+            `Boa noticia: a loja "${payload.storeName}" foi aprovada e ja esta visivel no SaaS Town.`,
+          ].join('\n')
+        : [
+            `Ola, ${payload.ownerName}!`,
+            '',
+            `A loja "${payload.storeName}" nao foi aprovada neste momento e o lote foi liberado.`,
+            payload.reason ? `Motivo informado: ${payload.reason}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+      await deliver(payload.to, subject, text);
     },
   };
 }

@@ -1,5 +1,6 @@
 import {
   type ActiveBillboardSlot,
+  type AdminStoreAction,
   type AdminStoreReviewItem,
   ALL_LOTS,
   ALL_STREETS,
@@ -8,6 +9,7 @@ import {
   type DistrictId,
   EXPANSION_FREE_LOTS_THRESHOLD,
   type FacadeStyle,
+  type FeatureFlags,
   type FounderStoreRecord,
   type HealthResponse,
   INITIAL_LOTS_PER_STREET,
@@ -58,6 +60,7 @@ export interface TownStateResponse {
   unlockedBlocks: TownBlockRecord[];
   billboards: ActiveBillboardSlot[];
   districtOnlineCounts: Record<DistrictId, number>;
+  features?: FeatureFlags;
 }
 
 export interface BillboardStoreCandidate {
@@ -77,7 +80,7 @@ export interface ExpansionUnlockResult {
   newLotIndices: number[];
 }
 
-export type AdminStoreAction = 'approve' | 'reject_pending_changes' | 'hide' | 'deactivate';
+export type { AdminStoreAction };
 
 export class StoreConstraintError extends Error {
   readonly statusCode: number;
@@ -100,6 +103,7 @@ export interface StoreRepository {
   getTownState(runtime?: {
     billboards?: ActiveBillboardSlot[];
     districtOnlineCounts?: Record<DistrictId, number>;
+    features?: FeatureFlags;
   }): Promise<TownStateResponse>;
   findStoreByIdOrSlug(idOrSlug: string): Promise<FounderStoreRecord | null>;
   listFounderStores(ownerId: string): Promise<FounderStoreRecord[]>;
@@ -628,6 +632,7 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
         unlockedBlocks,
         billboards: runtime.billboards ?? [],
         districtOnlineCounts: runtime.districtOnlineCounts ?? { ...EMPTY_DISTRICT_COUNTS },
+        ...(runtime.features ? { features: runtime.features } : {}),
       };
     },
 
@@ -991,6 +996,17 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
 
         db.update(saasStores).set(setValues).where(eq(saasStores.id, storeId)).run();
         event = wasFirstApproval ? 'created' : 'updated';
+      } else if (action === 'reject') {
+        db.update(saasStores)
+          .set({
+            status: 'inactive',
+            lotIndex: null,
+            pendingChangesJson: null,
+            updatedAt: now,
+          })
+          .where(eq(saasStores.id, storeId))
+          .run();
+        event = 'removed';
       } else if (action === 'reject_pending_changes') {
         db.update(saasStores)
           .set({ pendingChangesJson: null, updatedAt: now })

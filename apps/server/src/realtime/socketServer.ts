@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   ALL_LOTS,
   AVATAR_SKIN_IDS,
@@ -12,14 +13,18 @@ import {
   type ChatSendPayload,
   type ClientToServerEvents,
   clampPositionToBounds,
+  DEFAULT_FEATURE_FLAGS,
   type Direction,
   type DistrictId,
+  type FeatureFlags,
+  GUEST_COOKIE_NAME,
   getActiveColliders,
   getDistrictAtPoint,
   getLotDoorStandPoint,
   getRoomCollisionContext,
   getStoreInteriorLayout,
   INTENT_TAG_MAX_LENGTH,
+  type ModerationKickedPayload,
   type OfficePresencePayload,
   PLAYER_HITBOX,
   PLAYER_MAX_SPEED_PX_PER_SEC,
@@ -38,6 +43,7 @@ import {
   type PlayerUpdateProfilePayload,
   type Point,
   type PositionCorrectionReason,
+  PROFILE_UPDATE_RATE_LIMIT_MS,
   type PublicStoreDetail,
   type RoomId,
   type RoomOnlineCountPayload,
@@ -51,16 +57,20 @@ import {
   type StoreRemovedPayload,
   sanitizeDisplayName,
   storeRoomId,
+  TELEPORT_RATE_LIMIT_MS,
   type TownBlockRecord,
+  validateDisplayName,
 } from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
+import { resolveSocketClientIp } from '../config/features.js';
 import type { AuthRepository } from '../db/authRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
 import { SESSION_COOKIE_NAME } from '../middleware/auth.js';
 import { hashToken } from '../services/authService.js';
-import { ChatService } from './chatService.js';
+import { hashClientIp, parseCookieValue, verifyGuestActorKey } from '../services/guestIdentity.js';
+import { type BufferedChatMessage, ChatService } from './chatService.js';
 import { type PlayerRecord, PlayerRegistry, type SocketAuthUser } from './playerRegistry.js';
 import { createVoiceManager, type VoiceManager } from './voiceManager.js';
 
@@ -153,6 +163,7 @@ function isOutOfBounds(
 export interface RealtimeTransport {
   joinRoom: (socketId: string, roomId: RoomId) => Promise<void> | void;
   leaveRoom: (socketId: string, roomId: RoomId) => Promise<void> | void;
+  disconnectSocket?: (socketId: string) => void;
   emitToSocket: <E extends keyof ServerToClientEvents>(
     socketId: string,
     event: E,
@@ -170,10 +181,18 @@ export interface RealtimeTransport {
   ) => void;
 }
 
+export interface JoinIdentityContext {
+  authUser?: SocketAuthUser | null;
+  serverActorKey?: string | null;
+  ipHash?: string | null;
+  enforceServerIdentity?: boolean;
+}
+
 export interface RealtimeHandlersOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   transport: RealtimeTransport;
+  features?: FeatureFlags;
   initialUnlockedBlocks?: TownBlockRecord[];
   now?: () => number;
 }
@@ -184,11 +203,14 @@ export interface RealtimeHandlers {
   registerUnlockedBlock: (block: TownBlockRecord) => void;
   getOfficePresence: (storeSlug: string) => OfficePresencePayload | undefined;
   getDistrictOnlineCounts: () => Record<DistrictId, number>;
+  getChatMessageById: (id: string) => BufferedChatMessage | undefined;
+  getActorIpHash: (actorKey: string) => string | null;
+  kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   handleJoin: (
     socketId: string,
     payload: PlayerJoinPayload,
-    authUser?: SocketAuthUser | null,
+    authUserOrContext?: SocketAuthUser | JoinIdentityContext | null,
   ) => Promise<PlayerJoinAck>;
   handleMove: (socketId: string, payload: PlayerMovePayload) => void;
   handleUpdateProfile: (socketId: string, payload: PlayerUpdateProfilePayload) => SocketActionAck;
@@ -214,11 +236,14 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   const now = options.now ?? (() => Date.now());
   const registry = new PlayerRegistry();
   const chatService = new ChatService();
+  const lastTeleportAtByActor = new Map<string, number>();
+  const lastProfileUpdateAtByActor = new Map<string, number>();
   const voiceManager = createVoiceManager({
     registry,
     storeRepo,
     safetyRepo,
     transport,
+    features: options.features ?? DEFAULT_FEATURE_FLAGS,
     now,
   });
 
@@ -343,12 +368,89 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     }
   };
 
+  const getActorIpHash = (actorKey: string): string | null => {
+    const socketIds = registry.getSocketsByActorKey(actorKey);
+    for (const socketId of socketIds) {
+      const record = registry.getBySocket(socketId);
+      if (record?.ipHash) {
+        return record.ipHash;
+      }
+    }
+    return null;
+  };
+
+  const kickActorSockets = (actorKey: string, payload: ModerationKickedPayload): number => {
+    const socketIds = registry.getSocketsByActorKey(actorKey);
+    for (const socketId of socketIds) {
+      transport.emitToSocket(socketId, 'moderation:kicked', payload);
+      handleDisconnect(socketId);
+      transport.disconnectSocket?.(socketId);
+    }
+    return socketIds.length;
+  };
+
+  const resolveJoinContext = (
+    input: SocketAuthUser | JoinIdentityContext | null | undefined,
+  ): {
+    authUser: SocketAuthUser | null;
+    serverActorKey: string | null;
+    ipHash: string | null;
+    enforceServerIdentity: boolean;
+  } => {
+    if (!input) {
+      return {
+        authUser: null,
+        serverActorKey: null,
+        ipHash: null,
+        enforceServerIdentity: false,
+      };
+    }
+    if ('id' in input && 'displayName' in input && 'role' in input) {
+      return {
+        authUser: input,
+        serverActorKey: input.id,
+        ipHash: null,
+        enforceServerIdentity: false,
+      };
+    }
+    return {
+      authUser: input.authUser ?? null,
+      serverActorKey: input.serverActorKey ?? null,
+      ipHash: input.ipHash ?? null,
+      enforceServerIdentity: input.enforceServerIdentity ?? false,
+    };
+  };
+
   const handleJoin = async (
     socketId: string,
     payload: PlayerJoinPayload,
-    authUser: SocketAuthUser | null = null,
+    authUserOrContext: SocketAuthUser | JoinIdentityContext | null = null,
   ): Promise<PlayerJoinAck> => {
     try {
+      const ctx = resolveJoinContext(authUserOrContext);
+      const authUser = ctx.authUser;
+      const actorKey =
+        authUser?.id ??
+        (ctx.enforceServerIdentity
+          ? (ctx.serverActorKey ?? `guest:${randomUUID()}`)
+          : sanitizeActorKey(payload.actorKey, socketId));
+
+      const activeSanction = await safetyRepo.findActiveSanction({
+        actorKey,
+        userId: authUser?.id ?? null,
+        ipHash: ctx.ipHash,
+      });
+      if (activeSanction) {
+        const kickedPayload: ModerationKickedPayload = {
+          action: 'suspend',
+          reason: activeSanction.reason,
+          expiresAt: activeSanction.expiresAt,
+        };
+        transport.emitToSocket(socketId, 'moderation:kicked', kickedPayload);
+        transport.disconnectSocket?.(socketId);
+        return { ok: false, error: `Acesso suspenso: ${activeSanction.reason}` };
+      }
+
       const requestedRoom: RoomId = payload.roomId?.startsWith('store:')
         ? payload.roomId
         : STREET_ROOM_ID;
@@ -379,7 +481,6 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         transport.emitToRoom(previous.roomId, 'player:left', leftPayload, socketId);
       }
 
-      const actorKey = authUser?.id ?? sanitizeActorKey(payload.actorKey, socketId);
       const safeSpawn = clampPositionToBounds(roomCtx.spawn, roomCtx.bounds);
 
       const record = registry.upsert({
@@ -395,6 +496,7 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         isMoving: false,
         lastMoveAtMs: now(),
         authUser,
+        ipHash: ctx.ipHash,
       });
 
       await transport.joinRoom(socketId, targetRoom);
@@ -560,11 +662,30 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
       return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
     }
 
+    const currentMs = now();
+    const lastUpdateAt = lastProfileUpdateAtByActor.get(record.actorKey);
+    if (lastUpdateAt !== undefined && currentMs - lastUpdateAt < PROFILE_UPDATE_RATE_LIMIT_MS) {
+      const message = 'Aguarde alguns segundos antes de alterar o perfil novamente.';
+      transport.emitToSocket(socketId, 'player:rate_limited', {
+        action: 'profile',
+        message,
+      });
+      return { ok: false, error: message };
+    }
+
+    let nextDisplayName: string | undefined;
+    if (payload.displayName !== undefined) {
+      const validation = validateDisplayName(payload.displayName);
+      if (!validation.ok) {
+        return { ok: false, error: validation.reason };
+      }
+      nextDisplayName = validation.value;
+    }
+
+    lastProfileUpdateAtByActor.set(record.actorKey, currentMs);
+
     const updated = registry.updateProfile(socketId, {
-      displayName:
-        payload.displayName !== undefined
-          ? sanitizeDisplayName(payload.displayName, record.displayName)
-          : undefined,
+      displayName: nextDisplayName,
       skin: payload.skin !== undefined ? normalizeSkin(payload.skin) : undefined,
       intentTag: payload.intentTag !== undefined ? sanitizeIntentTag(payload.intentTag) : undefined,
     });
@@ -743,6 +864,21 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     return { ok: true, self: snapshot };
   };
 
+  const checkTeleportRateLimit = (socketId: string, actorKey: string): string | null => {
+    const currentMs = now();
+    const lastAt = lastTeleportAtByActor.get(actorKey);
+    if (lastAt !== undefined && currentMs - lastAt < TELEPORT_RATE_LIMIT_MS) {
+      const message = 'Aguarde alguns segundos antes de teleportar novamente.';
+      transport.emitToSocket(socketId, 'player:rate_limited', {
+        action: 'teleport',
+        message,
+      });
+      return message;
+    }
+    lastTeleportAtByActor.set(actorKey, currentMs);
+    return null;
+  };
+
   const handleTeleportLot = async (
     socketId: string,
     payload: PlayerTeleportLotPayload,
@@ -750,6 +886,11 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     const record = registry.getBySocket(socketId);
     if (!record) {
       return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
+    }
+
+    const limitMessage = checkTeleportRateLimit(socketId, record.actorKey);
+    if (limitMessage) {
+      return { ok: false, error: limitMessage };
     }
 
     let targetPos: Point | null = null;
@@ -779,6 +920,11 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     const record = registry.getBySocket(socketId);
     if (!record) {
       return { ok: false, error: 'Jogador ainda nao entrou na cidade.' };
+    }
+
+    const limitMessage = checkTeleportRateLimit(socketId, record.actorKey);
+    if (limitMessage) {
+      return { ok: false, error: limitMessage };
     }
 
     const district = BLOCK0_LAYOUT.districts.find((d) => d.id === payload.districtId);
@@ -863,6 +1009,9 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     registerUnlockedBlock,
     getOfficePresence: (storeSlug) => officePresences.get(storeSlug),
     getDistrictOnlineCounts,
+    getChatMessageById: (id) => chatService.getMessageById(id),
+    getActorIpHash,
+    kickActorSockets,
     notifyBlockUpdated,
     handleJoin,
     handleMove,
@@ -876,35 +1025,13 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
   };
 }
 
-function parseSessionCookie(cookieHeader: string | undefined): string | null {
-  if (!cookieHeader) {
-    return null;
-  }
-  const parts = cookieHeader.split(';');
-  for (const part of parts) {
-    const eqIndex = part.indexOf('=');
-    if (eqIndex <= 0) {
-      continue;
-    }
-    const name = part.slice(0, eqIndex).trim();
-    if (name !== SESSION_COOKIE_NAME) {
-      continue;
-    }
-    const rawValue = part.slice(eqIndex + 1).trim();
-    try {
-      return decodeURIComponent(rawValue);
-    } catch {
-      return rawValue;
-    }
-  }
-  return null;
-}
-
 export interface SocketServerOptions {
   allowedOrigins: Set<string>;
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   authRepo?: AuthRepository;
+  cookieSecret: string;
+  features?: FeatureFlags;
   initialUnlockedBlocks?: TownBlockRecord[];
 }
 
@@ -914,6 +1041,9 @@ export interface RealtimeController {
   voiceManager: VoiceManager;
   getOfficePresence: (storeSlug: string) => OfficePresencePayload | undefined;
   getDistrictOnlineCounts: () => Record<DistrictId, number>;
+  getChatMessageById: (id: string) => BufferedChatMessage | undefined;
+  getActorIpHash: (actorKey: string) => string | null;
+  kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   emitStoreCreated: (store: PublicStoreDetail) => void;
   emitStoreUpdated: (store: PublicStoreDetail) => void;
@@ -927,7 +1057,7 @@ export function attachSocketServer(
   app: FastifyInstance,
   options: SocketServerOptions,
 ): RealtimeController {
-  const { allowedOrigins, storeRepo, safetyRepo, authRepo } = options;
+  const { allowedOrigins, storeRepo, safetyRepo, authRepo, cookieSecret, features } = options;
   const normalizeOrigin = (origin: string): string => origin.replace(/\/+$/, '');
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
@@ -951,6 +1081,9 @@ export function attachSocketServer(
     leaveRoom: (socketId, roomId) => {
       io.sockets.sockets.get(socketId)?.leave(roomId);
     },
+    disconnectSocket: (socketId) => {
+      io.sockets.sockets.get(socketId)?.disconnect(true);
+    },
     emitToSocket: (socketId, event, payload) => {
       const target = io.sockets.sockets.get(socketId);
       if (target) {
@@ -970,36 +1103,73 @@ export function attachSocketServer(
     storeRepo,
     safetyRepo,
     transport,
+    features,
     initialUnlockedBlocks: options.initialUnlockedBlocks,
   });
 
-  const resolveSocketAuthUser = async (
+  const resolveSocketIdentity = async (
     cookieHeader: string | undefined,
-  ): Promise<SocketAuthUser | null> => {
-    if (!authRepo) {
-      return null;
+    remoteAddress: string | undefined,
+    forwardedForHeader: string | string[] | undefined,
+  ): Promise<JoinIdentityContext> => {
+    const clientIp = resolveSocketClientIp(remoteAddress, forwardedForHeader);
+    const ipHash = hashClientIp(clientIp, cookieSecret);
+    if (authRepo) {
+      const rawToken = parseCookieValue(cookieHeader, SESSION_COOKIE_NAME);
+      if (rawToken) {
+        const session = await authRepo.findValidSessionByTokenHash(hashToken(rawToken));
+        if (session && session.user.status !== 'suspended') {
+          return {
+            authUser: {
+              id: session.user.id,
+              displayName: session.user.displayName,
+              role: session.user.role,
+              emailVerified: session.user.emailVerified,
+            },
+            serverActorKey: session.user.id,
+            ipHash,
+            enforceServerIdentity: true,
+          };
+        }
+      }
     }
-    const rawToken = parseSessionCookie(cookieHeader);
-    if (!rawToken) {
-      return null;
-    }
-    const session = await authRepo.findValidSessionByTokenHash(hashToken(rawToken));
-    if (!session || session.user.status === 'suspended') {
-      return null;
-    }
+
+    const rawGuestCookie = parseCookieValue(cookieHeader, GUEST_COOKIE_NAME);
+    const verifiedGuest = verifyGuestActorKey(rawGuestCookie, cookieSecret);
     return {
-      id: session.user.id,
-      displayName: session.user.displayName,
-      role: session.user.role,
+      authUser: null,
+      serverActorKey: verifiedGuest ?? `guest:${randomUUID()}`,
+      ipHash,
+      enforceServerIdentity: true,
     };
   };
 
   io.on('connection', (socket) => {
-    const authUserPromise = resolveSocketAuthUser(socket.handshake.headers.cookie);
+    const identityPromise = resolveSocketIdentity(
+      socket.handshake.headers.cookie,
+      socket.handshake.address,
+      socket.handshake.headers['x-forwarded-for'],
+    );
+
+    void identityPromise.then(async (identity) => {
+      const sanction = await safetyRepo.findActiveSanction({
+        actorKey: identity.serverActorKey,
+        userId: identity.authUser?.id ?? null,
+        ipHash: identity.ipHash,
+      });
+      if (sanction) {
+        socket.emit('moderation:kicked', {
+          action: 'suspend',
+          reason: sanction.reason,
+          expiresAt: sanction.expiresAt,
+        });
+        socket.disconnect(true);
+      }
+    });
 
     socket.on('player:join', (payload, ack) => {
-      void authUserPromise
-        .then((authUser) => handlers.handleJoin(socket.id, payload, authUser))
+      void identityPromise
+        .then((identity) => handlers.handleJoin(socket.id, payload, identity))
         .then((res) => ack?.(res));
     });
     socket.on('player:move', (payload) => {
@@ -1066,6 +1236,9 @@ export function attachSocketServer(
     voiceManager: handlers.voiceManager,
     getOfficePresence: handlers.getOfficePresence,
     getDistrictOnlineCounts: handlers.getDistrictOnlineCounts,
+    getChatMessageById: handlers.getChatMessageById,
+    getActorIpHash: handlers.getActorIpHash,
+    kickActorSockets: handlers.kickActorSockets,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
     emitStoreCreated: (store) => {
       io.emit('store:created', { store });

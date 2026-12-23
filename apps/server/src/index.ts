@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { buildApp } from './app.js';
+import { assertProductionEnv } from './config/features.js';
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -7,6 +8,7 @@ const envSchema = z.object({
 });
 
 async function main(): Promise<void> {
+  assertProductionEnv(process.env);
   const env = envSchema.parse(process.env);
   const app = await buildApp({ logger: true });
 

@@ -1,4 +1,9 @@
-import type { ActiveBillboardSlot, DistrictId } from '@saas-town/shared';
+import {
+  type ActiveBillboardSlot,
+  DEFAULT_FEATURE_FLAGS,
+  type DistrictId,
+  type FeatureFlags,
+} from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { StoreRepository } from '../db/storeRepository.js';
@@ -13,6 +18,7 @@ const storeSlugParamsSchema = z.object({
 });
 
 export interface StoresRoutesOptions {
+  features?: FeatureFlags;
   getBillboards?: () => ActiveBillboardSlot[];
   getDistrictOnlineCounts?: () => Record<DistrictId, number>;
 }
@@ -22,10 +28,17 @@ export function registerStoresRoutes(
   storeRepo: StoreRepository,
   options: StoresRoutesOptions = {},
 ): void {
+  const features = options.features ?? DEFAULT_FEATURE_FLAGS;
+
+  app.get('/api/features', async () => {
+    return { features };
+  });
+
   app.get('/api/town/state', async () => {
     return storeRepo.getTownState({
       billboards: options.getBillboards?.(),
       districtOnlineCounts: options.getDistrictOnlineCounts?.(),
+      features,
     });
   });
 

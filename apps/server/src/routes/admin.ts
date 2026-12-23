@@ -1,5 +1,6 @@
 import type {
   BlockUnlockedPayload,
+  ModerationKickedPayload,
   PublicStoreDetail,
   StoreRemovedPayload,
 } from '@saas-town/shared';
@@ -11,22 +12,57 @@ import type { PlazaRepository } from '../db/plazaRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
 import { requireAdmin } from '../middleware/auth.js';
+import type { EmailService } from '../services/emailService.js';
 
 const idParamsSchema = z.object({
   id: z.string().trim().min(1).max(80),
 });
 
 const adminStoreActionSchema = z.object({
-  action: z.enum(['approve', 'reject_pending_changes', 'hide', 'deactivate']),
+  action: z.enum(['approve', 'reject', 'reject_pending_changes', 'hide', 'deactivate']),
+  reason: z.string().trim().max(500).optional(),
 });
 
 const adminReportUpdateSchema = z.object({
-  status: z.enum(['hidden', 'dismissed']),
+  status: z.enum(['hidden', 'dismissed']).optional(),
+  action: z.enum(['hide', 'dismiss', 'kick', 'suspend']).optional(),
+  targetActorKey: z.string().trim().min(1).max(128).optional(),
+  reason: z.string().trim().max(500).optional(),
+  durationMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(60 * 24 * 365)
+    .optional(),
 });
+
+const adminModerateSchema = z
+  .object({
+    targetActorKey: z.string().trim().min(1).max(128).optional(),
+    targetUserId: z.string().trim().min(1).max(128).optional(),
+    action: z.enum(['kick', 'suspend']),
+    reason: z.string().trim().min(3).max(500),
+    durationMinutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(60 * 24 * 365)
+      .optional(),
+  })
+  .refine((data) => Boolean(data.targetActorKey || data.targetUserId), {
+    message: 'Informe targetActorKey ou targetUserId.',
+  });
 
 const adminUserUpdateSchema = z.object({
   status: z.enum(['active', 'suspended']).optional(),
   maxStoresLimit: z.number().int().min(0).max(20).optional(),
+  reason: z.string().trim().max(500).optional(),
+  durationMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(60 * 24 * 365)
+    .optional(),
 });
 
 export interface AdminRoutesOptions {
@@ -35,11 +71,21 @@ export interface AdminRoutesOptions {
   safetyRepo: SafetyRepository;
   interactionRepo: InteractionRepository;
   plazaRepo?: PlazaRepository;
+  emailService?: EmailService;
+  getActorIpHash?: (actorKey: string) => string | null;
+  onModerateActor?: (actorKey: string, payload: ModerationKickedPayload) => number;
   onStoreCreated?: (store: PublicStoreDetail) => void;
   onStoreUpdated?: (store: PublicStoreDetail) => void;
   onStoreRemoved?: (payload: StoreRemovedPayload) => void;
   onBlockUnlocked?: (payload: BlockUnlockedPayload) => void;
   onStoresChanged?: () => void;
+}
+
+function computeExpiresAt(durationMinutes: number | undefined): string | null {
+  if (!durationMinutes || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+    return null;
+  }
+  return new Date(Date.now() + durationMinutes * 60_000).toISOString();
 }
 
 export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOptions): void {
@@ -49,6 +95,9 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     safetyRepo,
     interactionRepo,
     plazaRepo,
+    emailService,
+    getActorIpHash,
+    onModerateActor,
     onStoreCreated,
     onStoreUpdated,
     onStoreRemoved,
@@ -79,6 +128,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     const parsed = adminStoreActionSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Acao administrativa invalida.' });
+    }
+
+    if (parsed.data.action === 'reject' && (!parsed.data.reason || parsed.data.reason.length < 3)) {
+      return reply.code(400).send({
+        error: 'Informe o motivo da rejeicao (minimo 3 caracteres).',
+      });
     }
 
     const existing = await storeRepo.findStoreByIdOrSlug(params.data.id);
@@ -118,6 +173,23 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
       onStoresChanged?.();
     }
 
+    if (
+      emailService &&
+      result.store.ownerId &&
+      (parsed.data.action === 'approve' || parsed.data.action === 'reject')
+    ) {
+      const owner = await authRepo.findUserById(result.store.ownerId);
+      if (owner) {
+        await emailService.sendStoreDecisionEmail({
+          to: owner.email,
+          ownerName: owner.displayName,
+          storeName: result.store.name,
+          decision: parsed.data.action === 'approve' ? 'approved' : 'rejected',
+          reason: parsed.data.reason,
+        });
+      }
+    }
+
     return { store: result.store };
   });
 
@@ -150,16 +222,73 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     }
 
     const parsed = adminReportUpdateSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'Status de denuncia invalido.' });
+    if (!parsed.success || (!parsed.data.status && !parsed.data.action)) {
+      return reply.code(400).send({ error: 'Acao ou status de denuncia invalido.' });
     }
 
-    const report = await safetyRepo.updateReportStatus(params.data.id, parsed.data.status);
+    const existingReport = await safetyRepo.getReportById(params.data.id);
+    if (!existingReport) {
+      return reply.code(404).send({ error: 'Denuncia nao encontrada.' });
+    }
+
+    const action = parsed.data.action ?? (parsed.data.status === 'dismissed' ? 'dismiss' : 'hide');
+
+    if (action === 'kick' || action === 'suspend') {
+      const reason = parsed.data.reason?.trim() ?? '';
+      if (reason.length < 3) {
+        return reply.code(400).send({
+          error: 'Informe o motivo da moderacao (minimo 3 caracteres).',
+        });
+      }
+
+      const targetActorKey =
+        existingReport.targetActorKey ??
+        (existingReport.targetType === 'user'
+          ? existingReport.targetId
+          : existingReport.targetType === 'voice_call'
+            ? parsed.data.targetActorKey?.trim() || null
+            : null);
+      if (!targetActorKey) {
+        return reply.code(400).send({
+          error: 'Nao foi possivel identificar o autor desta denuncia para aplicar sancao.',
+        });
+      }
+
+      const expiresAt = action === 'suspend' ? computeExpiresAt(parsed.data.durationMinutes) : null;
+      const targetUser = await authRepo.findUserById(targetActorKey);
+      if (action === 'suspend' && targetUser) {
+        await authRepo.updateAdminUser(targetUser.id, { status: 'suspended' });
+      }
+
+      await safetyRepo.createSanction({
+        targetActorKey,
+        targetUserId: targetUser?.id ?? null,
+        ipHash: getActorIpHash?.(targetActorKey) ?? null,
+        action,
+        reason,
+        expiresAt,
+        createdBy: admin.id,
+      });
+
+      onModerateActor?.(targetActorKey, { action, reason, expiresAt });
+
+      const report = await safetyRepo.updateReportResolution(params.data.id, {
+        status: 'hidden',
+        resolutionAction: action,
+      });
+      return { report };
+    }
+
+    const nextStatus = action === 'dismiss' ? 'dismissed' : 'hidden';
+    const report = await safetyRepo.updateReportResolution(params.data.id, {
+      status: nextStatus,
+      resolutionAction: action,
+    });
     if (!report) {
       return reply.code(404).send({ error: 'Denuncia nao encontrada.' });
     }
 
-    if (parsed.data.status === 'hidden') {
+    if (nextStatus === 'hidden') {
       if (report.targetType === 'store') {
         const targetStore = await storeRepo.findStoreByIdOrSlug(report.targetId);
         if (targetStore) {
@@ -185,6 +314,60 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
     }
 
     return { report };
+  });
+
+  app.post('/api/admin/moderate', async (request, reply) => {
+    const admin = await requireAdmin(request, reply, authRepo);
+    if (!admin) {
+      return;
+    }
+
+    const parsed = adminModerateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Dados de moderacao invalidos. Informe alvo, acao e motivo (min. 3 caracteres).',
+      });
+    }
+
+    const targetActorKey = parsed.data.targetActorKey ?? parsed.data.targetUserId ?? '';
+    const targetUserId = parsed.data.targetUserId ?? null;
+    const resolvedUser = await authRepo.findUserById(targetUserId ?? targetActorKey);
+    const expiresAt =
+      parsed.data.action === 'suspend' ? computeExpiresAt(parsed.data.durationMinutes) : null;
+
+    if (parsed.data.action === 'suspend' && resolvedUser) {
+      await authRepo.updateAdminUser(resolvedUser.id, { status: 'suspended' });
+    }
+
+    const sanction = await safetyRepo.createSanction({
+      targetActorKey,
+      targetUserId: resolvedUser?.id ?? targetUserId,
+      ipHash: getActorIpHash?.(targetActorKey) ?? null,
+      action: parsed.data.action,
+      reason: parsed.data.reason,
+      expiresAt,
+      createdBy: admin.id,
+    });
+
+    const disconnectedKeys = new Set<string>([targetActorKey]);
+    if (resolvedUser?.id) {
+      disconnectedKeys.add(resolvedUser.id);
+    }
+    let disconnectedCount = 0;
+    for (const key of disconnectedKeys) {
+      disconnectedCount +=
+        onModerateActor?.(key, {
+          action: parsed.data.action,
+          reason: parsed.data.reason,
+          expiresAt,
+        }) ?? 0;
+    }
+
+    return reply.code(201).send({
+      ok: true,
+      sanction,
+      disconnectedCount,
+    });
   });
 
   app.get('/api/admin/users', async (request, reply) => {
@@ -213,9 +396,27 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
       return reply.code(400).send({ error: 'Dados de usuario invalidos.' });
     }
 
-    const user = await authRepo.updateAdminUser(params.data.id, parsed.data);
+    const user = await authRepo.updateAdminUser(params.data.id, {
+      status: parsed.data.status,
+      maxStoresLimit: parsed.data.maxStoresLimit,
+    });
     if (!user) {
       return reply.code(404).send({ error: 'Usuario nao encontrado.' });
+    }
+
+    if (parsed.data.status === 'suspended') {
+      const reason = parsed.data.reason?.trim() || 'Conta suspensa pela administracao.';
+      const expiresAt = computeExpiresAt(parsed.data.durationMinutes);
+      await safetyRepo.createSanction({
+        targetActorKey: user.id,
+        targetUserId: user.id,
+        ipHash: getActorIpHash?.(user.id) ?? null,
+        action: 'suspend',
+        reason,
+        expiresAt,
+        createdBy: admin.id,
+      });
+      onModerateActor?.(user.id, { action: 'suspend', reason, expiresAt });
     }
 
     return { user };

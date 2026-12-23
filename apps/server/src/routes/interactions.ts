@@ -1,3 +1,8 @@
+import {
+  ANALYTICS_RATE_LIMIT_PER_MIN,
+  DEFAULT_FEATURE_FLAGS,
+  type FeatureFlags,
+} from '@saas-town/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthRepository } from '../db/authRepository.js';
@@ -5,6 +10,7 @@ import type { InteractionRepository } from '../db/interactionRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
 import { getSessionUser, requireAuth } from '../middleware/auth.js';
 import type { EmailService } from '../services/emailService.js';
+import { hashClientIp, resolveActorIdentity } from '../services/guestIdentity.js';
 import { createRateLimiter } from '../services/rateLimit.js';
 
 const idParamsSchema = z.object({
@@ -33,14 +39,21 @@ export interface InteractionsRoutesOptions {
   storeRepo: StoreRepository;
   interactionRepo: InteractionRepository;
   emailService: EmailService;
+  cookieSecret: string;
+  features?: FeatureFlags;
 }
 
 export function registerInteractionsRoutes(
   app: FastifyInstance,
   options: InteractionsRoutesOptions,
 ): void {
-  const { authRepo, storeRepo, interactionRepo, emailService } = options;
+  const { authRepo, storeRepo, interactionRepo, emailService, cookieSecret } = options;
+  const features = options.features ?? DEFAULT_FEATURE_FLAGS;
   const actionRateLimiter = createRateLimiter({ max: 20, windowMs: 60_000 });
+  const analyticsRateLimiter = createRateLimiter({
+    max: ANALYTICS_RATE_LIMIT_PER_MIN,
+    windowMs: 60_000,
+  });
 
   app.get('/api/stores/:id/questions', async (request, reply) => {
     const params = idParamsSchema.safeParse(request.params);
@@ -84,6 +97,12 @@ export function registerInteractionsRoutes(
     }
 
     const isLead = parsed.data.kind === 'lead';
+    if (isLead && !features.privateLeads) {
+      return reply.code(403).send({
+        error: 'Leads privados estao desativados neste modo da comunidade.',
+      });
+    }
+
     if (isLead && store.isDemo) {
       return reply.code(403).send({
         error: 'Loja demonstracao nao capta leads reais.',
@@ -156,6 +175,12 @@ export function registerInteractionsRoutes(
   });
 
   app.post('/api/stores/:id/coupon/claim', async (request, reply) => {
+    if (!features.coupons) {
+      return reply.code(403).send({
+        error: 'Cupons estao desativados neste modo da comunidade.',
+      });
+    }
+
     const user = await requireAuth(request, reply, authRepo);
     if (!user) {
       return;
@@ -254,13 +279,22 @@ export function registerInteractionsRoutes(
       return reply.code(400).send({ error: 'Evento de analytics invalido.' });
     }
 
+    const identity = await resolveActorIdentity(request, reply, authRepo, cookieSecret, {
+      autoMintGuest: false,
+    });
+    const actorKey =
+      identity?.actorKey ?? `ip:${hashClientIp(request.ip, cookieSecret) ?? 'unknown'}`;
+
+    const limit = analyticsRateLimiter.check(`${actorKey}:${request.ip}`);
+    if (!limit.allowed) {
+      return reply.code(429).send({ error: 'Muitos eventos de analytics em pouco tempo.' });
+    }
+
     const store = await storeRepo.findStoreByIdOrSlug(params.data.id);
     if (store?.status !== 'approved') {
       return reply.code(404).send({ error: 'Loja nao encontrada.' });
     }
 
-    const user = await getSessionUser(request, authRepo);
-    const actorKey = user?.id ?? parsed.data.actorKey?.trim() ?? request.ip;
     const recorded = await interactionRepo.recordAnalyticsEvent(
       Number.parseInt(store.id, 10),
       actorKey,

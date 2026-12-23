@@ -159,6 +159,12 @@ describe('embeddable live SVG badge and ad-hoc street voice', () => {
       storeRepo,
       safetyRepo,
       transport: fake.transport,
+      features: {
+        streetVoice: true,
+        coupons: false,
+        privateLeads: false,
+        conversionMetrics: false,
+      },
       now: () => clockMs,
     });
 
@@ -169,7 +175,7 @@ describe('embeddable live SVG badge and ad-hoc street voice', () => {
         await handlers.handleJoin(
           `s-u${i}`,
           { actorKey: `u${i}`, displayName: `User${i}`, skin: 'indigo', intentTag: 'Founder' },
-          { id: `u${i}`, displayName: `User${i}`, role: 'member' },
+          { id: `u${i}`, displayName: `User${i}`, role: 'member', emailVerified: true },
         );
       }
 

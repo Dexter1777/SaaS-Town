@@ -90,8 +90,16 @@ describe('stores REST API, Open Graph, and Phase 0->1 migration', () => {
         listBlockedRelatedKeys: async () => [],
         isBlockedBetween: async () => false,
         createReport: async () => ({ id: 'r1', createdAt: new Date().toISOString() }),
+        getReportById: async () => null,
         listReports: async () => [],
         updateReportStatus: async () => null,
+        updateReportResolution: async () => null,
+        createSanction: async () => {
+          throw new Error('Not implemented in stub');
+        },
+        findActiveSanction: async () => null,
+        listSanctions: async () => [],
+        purgeExpiredIpHashes: async () => 0,
       },
       logger: false,
       enableRealtime: false,
