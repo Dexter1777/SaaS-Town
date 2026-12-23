@@ -250,6 +250,7 @@ export class StreetProtoScene extends Phaser.Scene {
             offerTopics: player.offerTopics,
             needTopics: player.needTopics,
             helpfulRepliesCount: player.helpfulRepliesCount,
+            isHost: player.isHost,
           });
         }
       },
@@ -264,6 +265,15 @@ export class StreetProtoScene extends Phaser.Scene {
         }
         const remote = this.remoteAvatars.get(message.senderKey);
         remote?.showSpeechBubble(message.bubbleText);
+      },
+      onPlayerEmote: (payload) => {
+        const selfKey = useSessionStore.getState().actorKey;
+        if (payload.actorKey === selfKey) {
+          this.player?.playEmote(payload.emote, payload.active);
+          return;
+        }
+        const remote = this.remoteAvatars.get(payload.actorKey);
+        remote?.playEmote(payload.emote, payload.active);
       },
       onTriggerNearbyAction: () => {
         if (this.currentNearbyAction) {
@@ -369,6 +379,7 @@ export class StreetProtoScene extends Phaser.Scene {
         offerTopics: player.offerTopics,
         needTopics: player.needTopics,
         helpfulRepliesCount: player.helpfulRepliesCount,
+        isHost: player.isHost,
       });
       existing.updateTarget(player.x, player.y, player.direction, player.isMoving);
       existing.setHighlighted(

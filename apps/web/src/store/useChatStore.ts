@@ -19,6 +19,7 @@ export type SelectedActionTarget =
       offerTopics?: CommunityTopic[];
       needTopics?: CommunityTopic[];
       helpfulRepliesCount?: number;
+      isHost?: boolean;
     }
   | {
       type: 'store';

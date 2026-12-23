@@ -5,6 +5,7 @@ import {
   type AvatarSkinId,
   DEFAULT_FEATURE_FLAGS,
   type DistrictId,
+  type EmoteKind,
   type FeatureFlags,
   INTENT_TAG_MAX_LENGTH,
   type ModerationAction,
@@ -36,7 +37,8 @@ export type ActiveModalKind =
   | 'plaza_events'
   | 'voice_zone'
   | 'help_finder'
-  | 'notifications';
+  | 'notifications'
+  | 'welcome_matches';
 
 export type AuthModalMode = 'login' | 'register' | 'forgot' | 'verify_email' | 'reset_password';
 
@@ -46,6 +48,7 @@ interface PersistedSession {
   skin: AvatarSkinId;
   intentTag: string;
   hasCompletedOnboarding: boolean;
+  hasSeenWelcomeMatches: boolean;
   mutedKeys: string[];
 }
 
@@ -72,6 +75,7 @@ function loadPersistedSession(): PersistedSession {
     skin: 'indigo',
     intentTag: 'Visitante',
     hasCompletedOnboarding: false,
+    hasSeenWelcomeMatches: false,
     mutedKeys: [],
   };
 
@@ -101,6 +105,7 @@ function loadPersistedSession(): PersistedSession {
           ? sanitizeIntentTag(parsed.intentTag)
           : fallback.intentTag,
       hasCompletedOnboarding: Boolean(parsed.hasCompletedOnboarding),
+      hasSeenWelcomeMatches: Boolean(parsed.hasSeenWelcomeMatches),
       mutedKeys: Array.isArray(parsed.mutedKeys)
         ? parsed.mutedKeys.filter((item): item is string => typeof item === 'string')
         : [],
@@ -144,6 +149,7 @@ interface SessionState extends PersistedSession {
   notifications: NotificationItem[];
   unreadNotificationsCount: number;
   focusedPlazaRequestId: string | null;
+  activeEmote: EmoteKind | null;
 
   // Phase 2 & 4: Auth, Town State, Expansion, Billboards & Modals
   authUser: AuthUser | null;
@@ -198,6 +204,8 @@ interface SessionState extends PersistedSession {
   markAllNotificationsReadLocal: () => void;
   clearNotifications: () => void;
   setFocusedPlazaRequestId: (id: string | null) => void;
+  setActiveEmote: (emote: EmoteKind | null) => void;
+  markWelcomeMatchesSeen: () => void;
   setActiveStoreSlug: (slug: string | null) => void;
   applyTownState: (state: TownStateResponse) => void;
   upsertTownStore: (store: PublicStoreDetail) => void;
@@ -256,6 +264,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   notifications: [],
   unreadNotificationsCount: 0,
   focusedPlazaRequestId: null,
+  activeEmote: null,
 
   authUser: null,
   authLoading: true,
@@ -290,6 +299,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       intentTag:
         partial.intentTag !== undefined ? sanitizeIntentTag(partial.intentTag) : curr.intentTag,
       hasCompletedOnboarding: partial.completeOnboarding ? true : curr.hasCompletedOnboarding,
+      hasSeenWelcomeMatches: curr.hasSeenWelcomeMatches,
       mutedKeys: curr.mutedKeys,
     };
     persistSession(nextPersisted);
@@ -335,6 +345,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       skin: curr.skin,
       intentTag: curr.intentTag,
       hasCompletedOnboarding: curr.hasCompletedOnboarding,
+      hasSeenWelcomeMatches: curr.hasSeenWelcomeMatches,
       mutedKeys,
     });
     set({ mutedKeys });
@@ -363,6 +374,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       skin: isValidSkin(user.skin) ? user.skin : curr.skin,
       intentTag: sanitizeIntentTag(user.intentTag),
       hasCompletedOnboarding: true,
+      hasSeenWelcomeMatches: curr.hasSeenWelcomeMatches,
       mutedKeys: curr.mutedKeys,
     };
     persistSession(nextPersisted);
@@ -429,6 +441,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }),
   clearNotifications: () => set({ notifications: [], unreadNotificationsCount: 0 }),
   setFocusedPlazaRequestId: (id) => set({ focusedPlazaRequestId: id }),
+  setActiveEmote: (emote) => set({ activeEmote: emote }),
+  markWelcomeMatchesSeen: () => {
+    const curr = get();
+    if (curr.hasSeenWelcomeMatches) {
+      return;
+    }
+    const nextPersisted: PersistedSession = {
+      actorKey: curr.actorKey,
+      displayName: curr.displayName,
+      skin: curr.skin,
+      intentTag: curr.intentTag,
+      hasCompletedOnboarding: curr.hasCompletedOnboarding,
+      hasSeenWelcomeMatches: true,
+      mutedKeys: curr.mutedKeys,
+    };
+    persistSession(nextPersisted);
+    set({ hasSeenWelcomeMatches: true });
+  },
   setActiveStoreSlug: (slug) => set({ activeStoreSlug: slug }),
 
   applyTownState: (state) => {

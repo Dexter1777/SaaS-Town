@@ -1,7 +1,14 @@
-import type { AvatarSkinId, CommunityTopic, Direction, PlayerSnapshot } from '@saas-town/shared';
+import type {
+  AvatarSkinId,
+  CommunityTopic,
+  Direction,
+  EmoteKind,
+  PlayerSnapshot,
+} from '@saas-town/shared';
 import Phaser from 'phaser';
 import { useChatStore } from '../../store/useChatStore.js';
 import { computeYSortDepth, DEPTH_GROUND, DEPTH_OVERHEAD } from '../map/renderMath.js';
+import { EmoteBadge } from '../ui/EmoteBadge.js';
 import { SpeechBubble } from '../ui/SpeechBubble.js';
 import {
   ensureAvatarSkinAnimations,
@@ -28,6 +35,8 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
   private offerTopics: CommunityTopic[];
   private needTopics: CommunityTopic[];
   private helpfulRepliesCount: number;
+  private isHost: boolean;
+  private isSitting = false;
   private isHighlighted = false;
 
   private readonly highlightHalo: Phaser.GameObjects.Graphics;
@@ -35,6 +44,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
   private readonly badgeBg: Phaser.GameObjects.Graphics;
   private readonly nameLabel: Phaser.GameObjects.Text;
   private readonly speechBubble: SpeechBubble;
+  private readonly emoteBadge: EmoteBadge;
 
   constructor(scene: Phaser.Scene, snapshot: PlayerSnapshot) {
     const textureKey = getAvatarTextureKey(snapshot.skin);
@@ -59,6 +69,8 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     this.offerTopics = snapshot.offerTopics ?? [];
     this.needTopics = snapshot.needTopics ?? [];
     this.helpfulRepliesCount = snapshot.helpfulRepliesCount ?? 0;
+    this.isHost = Boolean(snapshot.isHost);
+    this.isSitting = snapshot.activeEmote === 'sit';
 
     scene.add.existing(this);
     ensureAvatarSkinAnimations(scene, this.skin);
@@ -91,6 +103,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
           offerTopics: this.offerTopics,
           needTopics: this.needTopics,
           helpfulRepliesCount: this.helpfulRepliesCount,
+          isHost: this.isHost,
         });
       },
     );
@@ -117,6 +130,13 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
 
     this.speechBubble = new SpeechBubble(scene, this.currentX, this.currentY);
     this.speechBubble.follow(this.currentX, this.currentY);
+
+    this.emoteBadge = new EmoteBadge(scene, this.currentX, this.currentY);
+    this.emoteBadge.follow(this.currentX, this.currentY);
+    if (this.isSitting) {
+      this.setScale(1, 0.86);
+      this.emoteBadge.show('sit', true);
+    }
   }
 
   public updateTarget(x: number, y: number, direction: Direction, isMoving: boolean): void {
@@ -134,6 +154,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
       offerTopics?: CommunityTopic[];
       needTopics?: CommunityTopic[];
       helpfulRepliesCount?: number;
+      isHost?: boolean;
     },
   ): void {
     this.displayName = displayName;
@@ -146,6 +167,9 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     }
     if (community?.helpfulRepliesCount !== undefined) {
       this.helpfulRepliesCount = community.helpfulRepliesCount;
+    }
+    if (community?.isHost !== undefined) {
+      this.isHost = community.isHost;
     }
 
     if (skin !== this.skin) {
@@ -181,6 +205,17 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     this.speechBubble.hide();
   }
 
+  public playEmote(emote: EmoteKind, active: boolean): void {
+    if (emote === 'sit') {
+      this.isSitting = active;
+      this.setScale(1, active ? 0.86 : 1);
+    } else if (active && this.isSitting) {
+      this.isSitting = false;
+      this.setScale(1, 1);
+    }
+    this.emoteBadge.show(emote, active);
+  }
+
   public tick(deltaMs: number): void {
     const dtSeconds = Math.min(deltaMs, 100) / 1000;
     const factor = 1 - Math.exp(-dtSeconds * 14);
@@ -199,6 +234,11 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
 
     const isAnimating = dist > 1.2 || this.movingHint;
     if (isAnimating) {
+      if (this.isSitting) {
+        this.isSitting = false;
+        this.setScale(1, 1);
+        this.emoteBadge.hide();
+      }
       this.play(getAvatarWalkAnimKey(this.skin, this.direction), true);
     } else {
       if (this.anims.isPlaying) {
@@ -209,19 +249,22 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
 
     const rx = Math.round(this.currentX);
     const ry = Math.round(this.currentY);
-    this.setPosition(rx, ry);
+    this.setPosition(rx, ry + (this.isSitting ? 2 : 0));
     this.setDepth(computeYSortDepth(this.currentY));
     this.highlightHalo.setPosition(rx, ry);
     this.badgeContainer.setPosition(rx, ry + 6);
 
     this.speechBubble.follow(this.currentX, this.currentY);
     this.speechBubble.tick(deltaMs);
+    this.emoteBadge.follow(this.currentX, this.currentY);
+    this.emoteBadge.tick(deltaMs);
   }
 
   private refreshBadge(): void {
     const tagSuffix =
       this.intentTag && this.intentTag.toLowerCase() !== 'visitante' ? ` · ${this.intentTag}` : '';
-    const text = `${this.displayName}${tagSuffix}`;
+    const hostPrefix = this.isHost ? '★ ' : '';
+    const text = `${hostPrefix}${this.displayName}${tagSuffix}`;
     this.nameLabel.setText(text);
 
     const bounds = this.nameLabel.getBounds();
@@ -245,6 +288,7 @@ export class RemoteAvatar extends Phaser.GameObjects.Sprite {
     this.highlightHalo.destroy();
     this.badgeContainer.destroy(true);
     this.speechBubble.destroy(true);
+    this.emoteBadge.destroy();
     super.destroy(fromScene);
   }
 }

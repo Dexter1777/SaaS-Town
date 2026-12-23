@@ -3,6 +3,7 @@ import {
   BLOCK0_LAYOUT,
   clampPositionToBounds,
   type Direction,
+  type EmoteKind,
   PLAYER_HITBOX,
   PLAYER_SPEED_PX,
   type Point,
@@ -11,6 +12,7 @@ import {
 } from '@saas-town/shared';
 import Phaser from 'phaser';
 import { computeMovementDirection, computeYSortDepth, DEPTH_DECAL } from '../map/renderMath.js';
+import { EmoteBadge } from '../ui/EmoteBadge.js';
 import { SpeechBubble } from '../ui/SpeechBubble.js';
 import {
   ensureAvatarSkinAnimations,
@@ -59,10 +61,12 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
   private readonly keys: MovementKeys | null;
   private readonly targetMarker: Phaser.GameObjects.Graphics;
   private readonly speechBubble: SpeechBubble;
+  private readonly emoteBadge: EmoteBadge;
   private readonly onMoveEmit?: (snapshot: PlayerMoveSnapshot) => void;
   private markerPulseMs = 0;
   private moveEmitElapsedMs = 0;
   private wasMovingLastFrame = false;
+  private isSitting = false;
 
   constructor(
     scene: Phaser.Scene,
@@ -114,6 +118,9 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
     this.speechBubble = new SpeechBubble(scene, this.worldX, this.worldY);
     this.speechBubble.follow(this.worldX, this.worldY);
+
+    this.emoteBadge = new EmoteBadge(scene, this.worldX, this.worldY);
+    this.emoteBadge.follow(this.worldX, this.worldY);
   }
 
   public getWorldPosition(): Point {
@@ -156,6 +163,17 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
   public showSpeechBubble(text: string): void {
     this.speechBubble.show(text);
+  }
+
+  public playEmote(emote: EmoteKind, active: boolean): void {
+    if (emote === 'sit') {
+      this.isSitting = active;
+      this.setScale(1, active ? 0.86 : 1);
+    } else if (active && this.isSitting) {
+      this.isSitting = false;
+      this.setScale(1, 1);
+    }
+    this.emoteBadge.show(emote, active);
   }
 
   public setWalkTarget(targetX: number, targetY: number): void {
@@ -236,6 +254,11 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
 
     const isMovingNow = movedDistance > 0.01;
     if (isMovingNow) {
+      if (this.isSitting) {
+        this.isSitting = false;
+        this.setScale(1, 1);
+        this.emoteBadge.hide();
+      }
       this.direction = computeMovementDirection(movedDx, movedDy, this.direction);
       this.play(getAvatarWalkAnimKey(this.skin, this.direction), true);
     } else {
@@ -248,10 +271,13 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
       this.setFrame(getAvatarIdleFrame(this.direction));
     }
 
-    this.setPosition(Math.round(this.worldX), Math.round(this.worldY));
+    const renderY = Math.round(this.worldY) + (this.isSitting ? 2 : 0);
+    this.setPosition(Math.round(this.worldX), renderY);
     this.setDepth(computeYSortDepth(this.worldY));
     this.speechBubble.follow(this.worldX, this.worldY);
     this.speechBubble.tick(deltaMs);
+    this.emoteBadge.follow(this.worldX, this.worldY);
+    this.emoteBadge.tick(deltaMs);
 
     if (this.onMoveEmit) {
       this.moveEmitElapsedMs += deltaMs;
@@ -314,6 +340,7 @@ export class PlayerAvatar extends Phaser.GameObjects.Sprite {
   public override destroy(fromScene?: boolean): void {
     this.targetMarker.destroy();
     this.speechBubble.destroy(true);
+    this.emoteBadge.destroy();
     super.destroy(fromScene);
   }
 }

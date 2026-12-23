@@ -1,4 +1,10 @@
-import { CHAT_MAX_LENGTH, STREET_ROOM_ID } from '@saas-town/shared';
+import {
+  CHAT_MAX_LENGTH,
+  EMOTE_ICONS,
+  EMOTE_KINDS,
+  EMOTE_LABELS,
+  STREET_ROOM_ID,
+} from '@saas-town/shared';
 import { type FormEvent, useState } from 'react';
 import { socketClient } from '../network/socketClient.js';
 import { useChatStore } from '../store/useChatStore.js';
@@ -10,6 +16,7 @@ export function ChatBar() {
 
   const actorKey = useSessionStore((state) => state.actorKey);
   const activeRoomId = useSessionStore((state) => state.activeRoomId);
+  const activeEmote = useSessionStore((state) => state.activeEmote);
   const blockedKeys = useSessionStore((state) => state.blockedKeys);
   const blockedRelatedKeys = useSessionStore((state) => state.blockedRelatedKeys);
   const mutedKeys = useSessionStore((state) => state.mutedKeys);
@@ -128,6 +135,29 @@ export function ChatBar() {
           )}
         </section>
       ) : null}
+
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        {EMOTE_KINDS.map((emote) => {
+          const isSitting = emote === 'sit' && activeEmote === 'sit';
+          const label = isSitting ? 'Levantar' : EMOTE_LABELS[emote];
+          return (
+            <button
+              key={emote}
+              type="button"
+              onClick={() => socketClient.sendEmote(emote, isSitting ? true : undefined)}
+              aria-pressed={isSitting}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium shadow backdrop-blur-sm transition ${
+                isSitting
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                  : 'border-slate-700/80 bg-slate-950/85 text-slate-200 hover:border-sky-400 hover:text-white'
+              }`}
+            >
+              <span aria-hidden="true">{EMOTE_ICONS[emote]}</span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
 
       <form
         onSubmit={handleSubmit}

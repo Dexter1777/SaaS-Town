@@ -1,5 +1,5 @@
-import { BLOCK0_LAYOUT, STREET_ROOM_ID, TILE_SIZE } from '@saas-town/shared';
-import { useEffect, useRef } from 'react';
+import { BLOCK0_LAYOUT, type PlazaRequestItem, STREET_ROOM_ID, TILE_SIZE } from '@saas-town/shared';
+import { useEffect, useRef, useState } from 'react';
 import { AccountPrivacyModal } from './components/AccountPrivacyModal.js';
 import { AdminPanelModal } from './components/AdminPanelModal.js';
 import { AuthModal } from './components/AuthModal.js';
@@ -18,6 +18,7 @@ import { StoreKioskModal } from './components/StoreKioskModal.js';
 import { VoiceCallBar } from './components/VoiceCallBar.js';
 import { VoiceInviteToast } from './components/VoiceInviteToast.js';
 import { VoiceZoneModal } from './components/VoiceZoneModal.js';
+import { WelcomeMatchesModal } from './components/WelcomeMatchesModal.js';
 import { AVATAR_SKIN_SHEETS } from './game/assets/assetManifest.js';
 import { createSaaSTownGame } from './game/config.js';
 import {
@@ -42,6 +43,7 @@ import { useSessionStore } from './store/useSessionStore.js';
 
 function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [welcomeRequests, setWelcomeRequests] = useState<PlazaRequestItem[]>([]);
 
   const fps = useHudStore((state) => state.fps);
   const zoom = useHudStore((state) => state.zoom);
@@ -337,7 +339,8 @@ function CityExperience({ initialStoreSlug }: { initialStoreSlug: string | null 
       <VoiceInviteToast />
       <MinimapPanel />
       <OutdoorCardModal />
-      <GuestEntryModal />
+      <GuestEntryModal onWelcomeMatches={setWelcomeRequests} />
+      <WelcomeMatchesModal requests={welcomeRequests} />
       <PlayerActionMenu />
       <StoreKioskModal />
       <VoiceZoneModal />

@@ -23,6 +23,7 @@ import {
 import { navigate } from '../router.js';
 import { useChatStore } from '../store/useChatStore.js';
 import { useSessionStore } from '../store/useSessionStore.js';
+import { StoreGuestbookSection } from './StoreGuestbookSection.js';
 
 export interface StoreKioskModalProps {
   initialStore?: PublicStoreDetail | null;
@@ -650,6 +651,15 @@ export function StoreKioskModal({ initialStore }: StoreKioskModalProps = {}) {
             </div>
           ) : null}
         </div>
+
+        {store.id &&
+        (activeKiosk === 'kiosk_value' ||
+          activeKiosk === 'feature_board' ||
+          activeKiosk === 'reception') ? (
+          <div className="mt-4">
+            <StoreGuestbookSection storeId={store.id} onRequireLogin={requireLogin} />
+          </div>
+        ) : null}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
           <div className="flex items-center gap-2">

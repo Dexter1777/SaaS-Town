@@ -5,6 +5,8 @@ import {
   type ChatSendAck,
   type ClientToServerEvents,
   type DistrictId,
+  type EmoteKind,
+  type PlayerEmotePayload,
   type PlayerMovedPayload,
   type PlayerMovePayload,
   type PlayerPositionCorrectedPayload,
@@ -34,6 +36,7 @@ export interface SceneRealtimeHandlers {
   onPlayerProfileUpdated?: (player: PlayerSnapshot) => void;
   onPositionCorrected?: (payload: PlayerPositionCorrectedPayload) => void;
   onChatMessage?: (message: ChatMessagePayload) => void;
+  onPlayerEmote?: (payload: PlayerEmotePayload) => void;
   onTriggerNearbyAction?: () => void;
   onRequestExitStore?: () => void;
   onTownStoresChanged?: () => void;
@@ -341,6 +344,28 @@ class SaaSTownSocketClient {
       useSessionStore.getState().pushNotification(payload.notification, payload.unreadCount);
     });
 
+    // Plano Comunidade Fase 3: Emotes
+    socket.on('player:emote', (payload: PlayerEmotePayload) => {
+      const session = useSessionStore.getState();
+      const isSelf = payload.actorKey === session.actorKey;
+      if (isSelf) {
+        if (payload.emote === 'sit') {
+          session.setActiveEmote(payload.active ? 'sit' : null);
+        } else if (payload.active) {
+          session.setActiveEmote(payload.emote);
+        }
+      } else if (
+        session.blockedKeys.includes(payload.actorKey) ||
+        session.blockedRelatedKeys.includes(payload.actorKey)
+      ) {
+        return;
+      }
+
+      if (this.handlers?.roomId === payload.roomId) {
+        this.handlers.onPlayerEmote?.(payload);
+      }
+    });
+
     // Plano Comunidade Fase 0: Moderação e limites de frequência
     socket.on('moderation:kicked', (payload) => {
       this.moderationBlocked = true;
@@ -412,6 +437,28 @@ class SaaSTownSocketClient {
       return;
     }
     this.socket.emit('player:move', payload);
+  }
+
+  public sendEmote(emote: EmoteKind, toggleOff?: boolean): void {
+    const session = useSessionStore.getState();
+    if (this.socket?.connected) {
+      this.socket.emit('player:emote', { emote, toggleOff }, (ack) => {
+        if (!ack.ok && ack.error) {
+          this.showRateLimitNotice(ack.error);
+        }
+      });
+      return;
+    }
+    // Fallback local quando offline
+    const active = emote === 'sit' ? !toggleOff && session.activeEmote !== 'sit' : true;
+    session.setActiveEmote(emote === 'sit' ? (active ? 'sit' : null) : emote);
+    this.handlers?.onPlayerEmote?.({
+      actorKey: session.actorKey,
+      roomId: session.activeRoomId,
+      emote,
+      active,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   public updateProfile(payload: PlayerUpdateProfilePayload): void {

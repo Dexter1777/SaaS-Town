@@ -6,6 +6,7 @@ import {
   type PublicStoreQuestion,
 } from '@saas-town/shared';
 import { useEffect, useState } from 'react';
+import { StoreGuestbookSection } from '../components/StoreGuestbookSection.js';
 import {
   buildDemoFallbackStores,
   fetchPublicStoreBySlug,
@@ -308,6 +309,12 @@ export function StorePublicPage({ slug, initialStore }: StorePublicPageProps) {
                     ))}
                   </ul>
                 </section>
+              ) : null}
+
+              {store.id ? (
+                <div className="mt-6">
+                  <StoreGuestbookSection storeId={store.id} />
+                </div>
               ) : null}
 
               <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4">

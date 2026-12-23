@@ -129,9 +129,16 @@ export function PlayerActionMenu() {
       <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-900 p-4 text-slate-100 shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 id="action-menu-title" className="text-base font-bold text-white">
-              {isStore ? `Denunciar ${selectedTarget.name}` : selectedTarget.displayName}
-            </h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 id="action-menu-title" className="text-base font-bold text-white">
+                {isStore ? `Denunciar ${selectedTarget.name}` : selectedTarget.displayName}
+              </h2>
+              {!isStore && selectedTarget.isHost ? (
+                <span className="rounded-full border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                  ★ Anfitrião
+                </span>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-xs text-slate-400">
               {isStore
                 ? 'Envie um relato de segurança ou conteúdo impróprio.'

@@ -8,16 +8,24 @@ import {
 } from '@saas-town/shared';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AVATAR_SKIN_SHEETS } from '../game/assets/assetManifest.js';
+import { fetchMatchedPlazaRequests } from '../network/apiClient.js';
 import { socketClient } from '../network/socketClient.js';
 import { useSessionStore } from '../store/useSessionStore.js';
 
-export function GuestEntryModal() {
+export interface GuestEntryModalProps {
+  onWelcomeMatches?: (requests: import('@saas-town/shared').PlazaRequestItem[]) => void;
+}
+
+export function GuestEntryModal({ onWelcomeMatches }: GuestEntryModalProps = {}) {
   const isOpen = useSessionStore((state) => state.isProfileModalOpen);
   const hasCompletedOnboarding = useSessionStore((state) => state.hasCompletedOnboarding);
+  const hasSeenWelcomeMatches = useSessionStore((state) => state.hasSeenWelcomeMatches);
   const currentName = useSessionStore((state) => state.displayName);
   const currentSkin = useSessionStore((state) => state.skin);
   const currentIntent = useSessionStore((state) => state.intentTag);
   const updateProfile = useSessionStore((state) => state.updateProfile);
+  const markWelcomeMatchesSeen = useSessionStore((state) => state.markWelcomeMatchesSeen);
+  const openModal = useSessionStore((state) => state.openModal);
   const closeProfileModal = useSessionStore((state) => state.closeProfileModal);
 
   const [displayName, setDisplayName] = useState(currentName);
@@ -46,6 +54,7 @@ export function GuestEntryModal() {
       return;
     }
     setNameError(null);
+    const isFirstVisit = !hasCompletedOnboarding && !hasSeenWelcomeMatches;
     updateProfile({
       displayName: validation.value,
       skin,
@@ -59,6 +68,20 @@ export function GuestEntryModal() {
       intentTag: next.intentTag,
     });
     closeProfileModal();
+
+    if (isFirstVisit) {
+      markWelcomeMatchesSeen();
+      void fetchMatchedPlazaRequests(next.intentTag, 3)
+        .then((res) => {
+          if (res.requests.length > 0) {
+            onWelcomeMatches?.(res.requests);
+            openModal('welcome_matches');
+          }
+        })
+        .catch(() => {
+          // Silencioso se offline
+        });
+    }
   };
 
   return (

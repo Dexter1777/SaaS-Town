@@ -185,6 +185,26 @@ export function AdminPanelModal() {
     }
   };
 
+  const handleToggleHost = async (user: AdminUserSummary) => {
+    setBusy(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const nextHost = !user.isHost;
+      await updateAdminUser(user.id, { isHost: nextHost });
+      setFeedback(
+        nextHost
+          ? `Selo Anfitrião concedido para ${user.displayName}.`
+          : `Selo Anfitrião removido de ${user.displayName}.`,
+      );
+      await loadAll();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao atualizar selo de anfitrião.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateEvent = async (event: FormEvent) => {
     event.preventDefault();
     if (!evTitle.trim() || !evDesc.trim() || !evStartsAt) {
@@ -622,8 +642,13 @@ export function AdminPanelModal() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="break-words font-semibold text-white">
-                        {user.displayName}{' '}
+                      <p className="flex flex-wrap items-center gap-1.5 break-words font-semibold text-white">
+                        <span>{user.displayName}</span>
+                        {user.isHost ? (
+                          <span className="rounded-full border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                            ★ Anfitrião
+                          </span>
+                        ) : null}
                         <span className="font-normal text-slate-400">({user.email})</span>
                       </p>
                       <p className="mt-0.5 text-slate-400">
@@ -631,27 +656,41 @@ export function AdminPanelModal() {
                         Lojas: {user.storeCount} · Status: {user.status}
                       </p>
                     </div>
-                    {user.role !== 'admin' ? (
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
-                          if (user.status === 'active') {
-                            setSuspendingUserId(isSuspending ? null : user.id);
-                            setSuspendReason('');
-                          } else {
-                            void handleUserStatus(user.id, 'active');
-                          }
-                        }}
+                        onClick={() => void handleToggleHost(user)}
                         className={`rounded-lg border px-3 py-1 font-semibold ${
-                          user.status === 'active'
-                            ? 'border-rose-500/40 text-rose-200 hover:border-rose-400'
-                            : 'border-emerald-500/40 text-emerald-200 hover:border-emerald-400'
+                          user.isHost
+                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-200 hover:border-amber-400'
+                            : 'border-slate-700 text-slate-200 hover:border-amber-400 hover:text-amber-200'
                         }`}
                       >
-                        {user.status === 'active' ? 'Suspender' : 'Reativar'}
+                        {user.isHost ? 'Remover Anfitrião' : 'Conceder Anfitrião'}
                       </button>
-                    ) : null}
+                      {user.role !== 'admin' ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (user.status === 'active') {
+                              setSuspendingUserId(isSuspending ? null : user.id);
+                              setSuspendReason('');
+                            } else {
+                              void handleUserStatus(user.id, 'active');
+                            }
+                          }}
+                          className={`rounded-lg border px-3 py-1 font-semibold ${
+                            user.status === 'active'
+                              ? 'border-rose-500/40 text-rose-200 hover:border-rose-400'
+                              : 'border-emerald-500/40 text-emerald-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          {user.status === 'active' ? 'Suspender' : 'Reativar'}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   {isSuspending ? (
                     <div className="mt-2.5 space-y-2 rounded-lg border border-rose-500/35 bg-rose-950/20 p-2.5">

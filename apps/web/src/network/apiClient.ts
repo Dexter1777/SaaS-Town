@@ -16,6 +16,7 @@ import {
   type CreateStoreInput,
   DEMO_STORE_SEEDS,
   type DistrictId,
+  type EmoteKind,
   type FeatureFlags,
   type ForgotPasswordInput,
   type FounderStoreRecord,
@@ -24,6 +25,7 @@ import {
   type HelpRequestStatus,
   LOGO_MAX_BYTES,
   type LoginInput,
+  type MatchedPlazaRequestsResponse,
   type ModerationAction,
   type ModerationSanctionItem,
   type NotificationItem,
@@ -41,6 +43,7 @@ import {
   type ReportTargetType,
   type ResetPasswordInput,
   type StoreDashboardResponse,
+  type StoreGuestbookEntry,
   type StoreInteractionState,
   type TownBlockRecord,
   type UnsubscribeScope,
@@ -614,6 +617,7 @@ export async function updateAdminUser(
     maxStoresLimit?: number;
     reason?: string;
     durationMinutes?: number;
+    isHost?: boolean;
   },
 ): Promise<{ ok?: boolean }> {
   return apiFetchJson<{ ok?: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
@@ -778,6 +782,70 @@ export async function unsubscribeNotifications(
     },
   );
 }
+
+// --- Plano Comunidade Fase 3: Cidade viva (Livro de visitas & Primeira visita) ---
+
+export async function fetchStoreGuestbook(
+  storeId: string,
+  options?: { includeHidden?: boolean },
+  signal?: AbortSignal,
+): Promise<{ entries: StoreGuestbookEntry[]; canModerate: boolean }> {
+  const query = options?.includeHidden ? '?includeHidden=true' : '';
+  return apiFetchJson<{ entries: StoreGuestbookEntry[]; canModerate: boolean }>(
+    `/api/stores/${encodeURIComponent(storeId)}/guestbook${query}`,
+    { signal },
+  );
+}
+
+export async function createStoreGuestbookEntry(
+  storeId: string,
+  message: string,
+): Promise<StoreGuestbookEntry> {
+  const data = await apiFetchJson<{ entry: StoreGuestbookEntry }>(
+    `/api/stores/${encodeURIComponent(storeId)}/guestbook`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    },
+  );
+  return data.entry;
+}
+
+export async function toggleStoreGuestbookVisibility(
+  storeId: string,
+  entryId: string,
+  isHidden: boolean,
+): Promise<StoreGuestbookEntry> {
+  const data = await apiFetchJson<{ entry: StoreGuestbookEntry }>(
+    `/api/stores/${encodeURIComponent(storeId)}/guestbook/${encodeURIComponent(entryId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isHidden }),
+    },
+  );
+  return data.entry;
+}
+
+export async function fetchMatchedPlazaRequests(
+  intent?: string,
+  limit = 3,
+  signal?: AbortSignal,
+): Promise<MatchedPlazaRequestsResponse> {
+  const params = new URLSearchParams();
+  if (intent?.trim()) {
+    params.set('intent', intent.trim());
+  }
+  if (limit > 0) {
+    params.set('limit', String(limit));
+  }
+  const qs = params.toString();
+  const url = qs ? `/api/plaza/requests/matched?${qs}` : '/api/plaza/requests/matched';
+  return apiFetchJson<MatchedPlazaRequestsResponse>(url, { signal });
+}
+
+export type { EmoteKind };
 
 export async function createPlazaRequest(
   input: CreatePlazaRequestInput,
