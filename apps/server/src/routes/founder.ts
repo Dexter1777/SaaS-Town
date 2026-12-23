@@ -6,11 +6,14 @@ import {
   isSafeHttpUrl,
   LOGO_MAX_BYTES,
   MAX_LOTS_PER_STREET,
+  PRODUCT_STAGES,
   type PublicStoreDetail,
   SLUG_REGEX,
   STORE_HIGHLIGHTS_MAX_COUNT,
   STORE_NAME_MAX_LENGTH,
   STORE_OUTDOOR_MAX_LENGTH,
+  STORE_PRESENTATION_LONG_MAX,
+  STORE_PRESENTATION_PARTNERSHIP_MAX,
   STORE_TAGLINE_MAX_LENGTH,
   type StoreRemovedPayload,
 } from '@saas-town/shared';
@@ -58,6 +61,11 @@ const createStoreSchema = z.object({
   couponDescription: z.string().trim().max(240).nullable().optional(),
   profileTags: z.array(z.string().trim().min(1).max(32)).max(5).optional(),
   facadeStyle: z.enum(['brick', 'corporate_tower']).optional(),
+  productStage: z.enum(PRODUCT_STAGES).nullable().optional(),
+  whatILearned: z.string().trim().max(STORE_PRESENTATION_LONG_MAX).nullable().optional(),
+  whereImStuck: z.string().trim().max(STORE_PRESENTATION_LONG_MAX).nullable().optional(),
+  partnershipOffer: z.string().trim().max(STORE_PRESENTATION_PARTNERSHIP_MAX).nullable().optional(),
+  partnershipSeek: z.string().trim().max(STORE_PRESENTATION_PARTNERSHIP_MAX).nullable().optional(),
 });
 
 const updateStoreSchema = z.object({
@@ -74,6 +82,11 @@ const updateStoreSchema = z.object({
   couponDescription: z.string().trim().max(240).nullable().optional(),
   profileTags: z.array(z.string().trim().min(1).max(32)).max(5).optional(),
   facadeStyle: z.enum(['brick', 'corporate_tower']).optional(),
+  productStage: z.enum(PRODUCT_STAGES).nullable().optional(),
+  whatILearned: z.string().trim().max(STORE_PRESENTATION_LONG_MAX).nullable().optional(),
+  whereImStuck: z.string().trim().max(STORE_PRESENTATION_LONG_MAX).nullable().optional(),
+  partnershipOffer: z.string().trim().max(STORE_PRESENTATION_PARTNERSHIP_MAX).nullable().optional(),
+  partnershipSeek: z.string().trim().max(STORE_PRESENTATION_PARTNERSHIP_MAX).nullable().optional(),
 });
 
 const storeIdParamsSchema = z.object({

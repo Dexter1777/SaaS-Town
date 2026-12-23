@@ -1,5 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 /**
  * Tabela `saas_stores` modelada em SQLite (Fases 0-2) com colunas compativeis
@@ -29,6 +36,11 @@ export const saasStores = sqliteTable('saas_stores', {
   isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false),
   hasInterior: integer('has_interior', { mode: 'boolean' }).notNull().default(false),
   facadeStyle: text('facade_style').notNull().default('brick'),
+  productStage: text('product_stage'),
+  whatILearned: text('what_i_learned'),
+  whereImStuck: text('where_im_stuck'),
+  partnershipOffer: text('partnership_offer'),
+  partnershipSeek: text('partnership_seek'),
   pendingChangesJson: text('pending_changes_json'),
   status: text('status').notNull().default('approved'),
   approvedAt: text('approved_at'),
@@ -182,6 +194,10 @@ export const plazaRequests = sqliteTable('plaza_requests', {
   title: text('title').notNull(),
   description: text('description').notNull(),
   category: text('category'),
+  kind: text('kind').notNull().default('procurando'),
+  topic: text('topic').notNull().default('outros'),
+  status: text('status').notNull().default('open'),
+  helpfulReplyId: text('helpful_reply_id'),
   isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -192,9 +208,25 @@ export const plazaRequestReplies = sqliteTable('plaza_request_replies', {
   authorId: text('author_id').notNull(),
   storeId: text('store_id'),
   message: text('message').notNull(),
+  isHelpful: integer('is_helpful', { mode: 'boolean' }).notNull().default(false),
+  markedHelpfulAt: text('marked_helpful_at'),
   isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const userTopics = sqliteTable(
+  'user_topics',
+  {
+    userId: text('user_id').notNull(),
+    topic: text('topic').notNull(),
+    kind: text('kind').notNull(),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.topic, table.kind] }),
+    index('idx_user_topics_kind_topic').on(table.kind, table.topic),
+  ],
+);
 
 export const plazaEvents = sqliteTable('plaza_events', {
   id: text('id').primaryKey(),
@@ -242,6 +274,11 @@ export const CREATE_SAAS_STORES_TABLE_SQL = `
     is_demo INTEGER NOT NULL DEFAULT 0,
     has_interior INTEGER NOT NULL DEFAULT 0,
     facade_style TEXT NOT NULL DEFAULT 'brick',
+    product_stage TEXT,
+    what_i_learned TEXT,
+    where_im_stuck TEXT,
+    partnership_offer TEXT,
+    partnership_seek TEXT,
     pending_changes_json TEXT,
     status TEXT NOT NULL DEFAULT 'approved',
     approved_at TEXT,
@@ -390,6 +427,10 @@ export const CREATE_PHASE3_TABLES_SQL = `
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     category TEXT,
+    kind TEXT NOT NULL DEFAULT 'procurando',
+    topic TEXT NOT NULL DEFAULT 'outros',
+    status TEXT NOT NULL DEFAULT 'open',
+    helpful_reply_id TEXT,
     is_hidden INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
@@ -400,6 +441,8 @@ export const CREATE_PHASE3_TABLES_SQL = `
     author_id TEXT NOT NULL,
     store_id TEXT,
     message TEXT NOT NULL,
+    is_helpful INTEGER NOT NULL DEFAULT 0,
+    marked_helpful_at TEXT,
     is_hidden INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
@@ -414,6 +457,19 @@ export const CREATE_PHASE3_TABLES_SQL = `
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+`;
+
+export const CREATE_USER_TOPICS_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS user_topics (
+    user_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('offer', 'need')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, topic, kind)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_user_topics_kind_topic
+  ON user_topics(kind, topic);
 `;
 
 export const CREATE_PHASE4_TABLES_SQL = `

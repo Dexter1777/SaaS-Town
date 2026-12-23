@@ -6,12 +6,14 @@ import {
   CONSENT_POLICY_VERSION,
   type ConsentType,
   type FounderStoreRecord,
+  isValidCommunityTopic,
   type QuestionLeadKind,
   type QuestionLeadStatus,
   type ReportTargetType,
   type UserDataExport,
   type UserRole,
   type UserStatus,
+  type UserTopicsProfile,
 } from '@saas-town/shared';
 import { and, asc, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { AppDatabase } from './client.js';
@@ -19,6 +21,8 @@ import {
   consents,
   couponClaims,
   emailTokens,
+  plazaRequestReplies,
+  plazaRequests,
   reports,
   saasStores,
   sessions,
@@ -27,6 +31,7 @@ import {
   storeRecommendations,
   userBlocks,
   users,
+  userTopics,
 } from './schema.js';
 
 export type EmailTokenPurpose = 'verify_email' | 'reset_password';
@@ -97,13 +102,23 @@ export interface AuthRepository {
     userId: string,
     patch: { status?: UserStatus; maxStoresLimit?: number },
   ): Promise<AdminUserSummary | null>;
-  exportUserData(userId: string, ownedStores: FounderStoreRecord[]): Promise<UserDataExport | null>;
+  exportUserData(
+    userId: string,
+    ownedStores: FounderStoreRecord[],
+  ): Promise<(UserDataExport & { topics?: UserTopicsProfile }) | null>;
   deleteUserAccount(userId: string): Promise<{
     deactivatedStoreSlugs: Array<{ slug: string; streetId: string; lotIndex: number | null }>;
   }>;
 }
 
-export function toAuthUser(row: InternalUserRecord): AuthUser {
+export function toAuthUser(
+  row: InternalUserRecord,
+  community?: {
+    offerTopics: UserTopicsProfile['offer'];
+    needTopics: UserTopicsProfile['need'];
+    helpfulRepliesCount: number;
+  },
+): AuthUser {
   return {
     id: row.id,
     email: row.email,
@@ -114,6 +129,13 @@ export function toAuthUser(row: InternalUserRecord): AuthUser {
     skin: row.skin,
     intentTag: row.intentTag,
     createdAt: row.createdAt,
+    ...(community
+      ? {
+          offerTopics: community.offerTopics,
+          needTopics: community.needTopics,
+          helpfulRepliesCount: community.helpfulRepliesCount,
+        }
+      : {}),
   };
 }
 
@@ -134,6 +156,58 @@ function mapUserRow(row: typeof users.$inferSelect): InternalUserRecord {
 }
 
 export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
+  const readUserCommunitySync = (
+    userId: string,
+  ): {
+    offerTopics: UserTopicsProfile['offer'];
+    needTopics: UserTopicsProfile['need'];
+    helpfulRepliesCount: number;
+  } => {
+    const topicRows = db
+      .select({
+        topic: userTopics.topic,
+        kind: userTopics.kind,
+      })
+      .from(userTopics)
+      .where(eq(userTopics.userId, userId))
+      .orderBy(asc(userTopics.createdAt), asc(userTopics.topic))
+      .all();
+
+    const offerTopics: UserTopicsProfile['offer'] = [];
+    const needTopics: UserTopicsProfile['need'] = [];
+    for (const row of topicRows) {
+      if (!isValidCommunityTopic(row.topic)) {
+        continue;
+      }
+      if (row.kind === 'offer') {
+        offerTopics.push(row.topic);
+      } else if (row.kind === 'need') {
+        needTopics.push(row.topic);
+      }
+    }
+
+    const helpfulRow = db
+      .select({ total: sql<number>`count(*)` })
+      .from(plazaRequestReplies)
+      .innerJoin(plazaRequests, eq(plazaRequests.id, plazaRequestReplies.requestId))
+      .where(
+        and(
+          eq(plazaRequestReplies.authorId, userId),
+          eq(plazaRequestReplies.isHelpful, true),
+          eq(plazaRequestReplies.isHidden, false),
+          eq(plazaRequests.isHidden, false),
+          ne(plazaRequestReplies.authorId, plazaRequests.authorId),
+        ),
+      )
+      .get();
+
+    return {
+      offerTopics,
+      needTopics,
+      helpfulRepliesCount: Number(helpfulRow?.total ?? 0),
+    };
+  };
+
   return {
     async createUser(input) {
       const id = randomUUID();
@@ -191,7 +265,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
       const now = new Date().toISOString();
       db.update(users).set({ emailVerifiedAt: now }).where(eq(users.id, userId)).run();
       const row = db.select().from(users).where(eq(users.id, userId)).get();
-      return row ? toAuthUser(mapUserRow(row)) : null;
+      return row ? toAuthUser(mapUserRow(row), readUserCommunitySync(userId)) : null;
     },
 
     async updatePassword(userId, passwordHash) {
@@ -231,7 +305,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
 
       return {
         sessionId: session.id,
-        user: toAuthUser(mapUserRow(userRow)),
+        user: toAuthUser(mapUserRow(userRow), readUserCommunitySync(userRow.id)),
         expiresAt: session.expiresAt,
       };
     },
@@ -444,10 +518,15 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         .orderBy(asc(reports.createdAt))
         .all();
 
+      const community = readUserCommunitySync(userId);
       return {
         exportedAt: new Date().toISOString(),
         policyVersion: CONSENT_POLICY_VERSION,
-        user: toAuthUser(mapUserRow(userRow)),
+        user: toAuthUser(mapUserRow(userRow), community),
+        topics: {
+          offer: community.offerTopics,
+          need: community.needTopics,
+        },
         consents: consentRows.map((row) => ({
           type: row.type as ConsentType,
           version: row.version,
@@ -543,6 +622,7 @@ export function createSqliteAuthRepository(db: AppDatabase): AuthRepository {
         tx.delete(couponClaims).where(eq(couponClaims.userId, userId)).run();
         tx.delete(userBlocks).where(eq(userBlocks.blockerKey, userId)).run();
         tx.delete(userBlocks).where(eq(userBlocks.blockedKey, userId)).run();
+        tx.delete(userTopics).where(eq(userTopics.userId, userId)).run();
         tx.delete(storeQuestionsLeads).where(eq(storeQuestionsLeads.authorId, userId)).run();
         tx.delete(users).where(eq(users.id, userId)).run();
       });

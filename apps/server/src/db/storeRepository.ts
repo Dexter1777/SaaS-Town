@@ -14,7 +14,9 @@ import {
   type HealthResponse,
   INITIAL_LOTS_PER_STREET,
   isStoreRecentlyApproved,
+  isValidProductStage,
   MAX_LOTS_PER_STREET,
+  type ProductStage,
   type PublicStoreDetail,
   type PublicStoreSummary,
   STREET_1_ID,
@@ -164,8 +166,22 @@ const PUBLIC_STORE_COLUMNS = {
   couponDescription: saasStores.couponDescription,
   hasInterior: saasStores.hasInterior,
   facadeStyle: saasStores.facadeStyle,
+  productStage: saasStores.productStage,
+  whatILearned: saasStores.whatILearned,
+  whereImStuck: saasStores.whereImStuck,
+  partnershipOffer: saasStores.partnershipOffer,
+  partnershipSeek: saasStores.partnershipSeek,
   approvedAt: saasStores.approvedAt,
 };
+
+function normalizeProductStage(raw: string | null | undefined): ProductStage | null {
+  return raw && isValidProductStage(raw) ? raw : null;
+}
+
+function normalizeOptionalText(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
 
 function normalizeFacadeStyle(raw: string | null | undefined): FacadeStyle {
   return raw === 'corporate_tower' ? 'corporate_tower' : 'brick';
@@ -236,6 +252,11 @@ function toPublicStoreDto(
     couponDescription: string | null;
     hasInterior: boolean;
     facadeStyle: string;
+    productStage: string | null;
+    whatILearned: string | null;
+    whereImStuck: string | null;
+    partnershipOffer: string | null;
+    partnershipSeek: string | null;
     approvedAt: string | null;
   },
   recommendationsCount = 0,
@@ -261,6 +282,11 @@ function toPublicStoreDto(
     couponDescription: row.couponDescription,
     hasInterior: row.hasInterior,
     facadeStyle: normalizeFacadeStyle(row.facadeStyle),
+    productStage: normalizeProductStage(row.productStage),
+    whatILearned: row.whatILearned,
+    whereImStuck: row.whereImStuck,
+    partnershipOffer: row.partnershipOffer,
+    partnershipSeek: row.partnershipSeek,
     approvedAt: row.approvedAt,
     isNew: !row.isDemo && isStoreRecentlyApproved(row.approvedAt),
     recommendationsCount,
@@ -292,6 +318,11 @@ function toFounderStoreRecord(row: typeof saasStores.$inferSelect): FounderStore
     isDemo: row.isDemo,
     hasInterior: row.hasInterior,
     facadeStyle: normalizeFacadeStyle(row.facadeStyle),
+    productStage: normalizeProductStage(row.productStage),
+    whatILearned: row.whatILearned,
+    whereImStuck: row.whereImStuck,
+    partnershipOffer: row.partnershipOffer,
+    partnershipSeek: row.partnershipSeek,
     pendingChanges: parsePendingChanges(row.pendingChangesJson),
     approvedAt: row.approvedAt,
     createdAt: row.createdAt,
@@ -751,6 +782,11 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
             isDemo: false,
             hasInterior: true,
             facadeStyle: normalizeFacadeStyle(input.facadeStyle),
+            productStage: normalizeProductStage(input.productStage),
+            whatILearned: normalizeOptionalText(input.whatILearned),
+            whereImStuck: normalizeOptionalText(input.whereImStuck),
+            partnershipOffer: normalizeOptionalText(input.partnershipOffer),
+            partnershipSeek: normalizeOptionalText(input.partnershipSeek),
             pendingChangesJson: null,
             status: 'pending',
             approvedAt: null,
@@ -860,6 +896,62 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
       if (patch.facadeStyle !== undefined) {
         setValues.facadeStyle = normalizeFacadeStyle(patch.facadeStyle);
         liveChanged = true;
+      }
+
+      if (patch.productStage !== undefined) {
+        const nextStage = normalizeProductStage(patch.productStage);
+        if (nextStage !== normalizeProductStage(existing.productStage)) {
+          if (isApproved) {
+            nextPending.productStage = nextStage;
+            pendingReview = true;
+          } else {
+            setValues.productStage = nextStage;
+          }
+        }
+      }
+      if (patch.whatILearned !== undefined) {
+        const nextVal = normalizeOptionalText(patch.whatILearned);
+        if (nextVal !== existing.whatILearned) {
+          if (isApproved) {
+            nextPending.whatILearned = nextVal;
+            pendingReview = true;
+          } else {
+            setValues.whatILearned = nextVal;
+          }
+        }
+      }
+      if (patch.whereImStuck !== undefined) {
+        const nextVal = normalizeOptionalText(patch.whereImStuck);
+        if (nextVal !== existing.whereImStuck) {
+          if (isApproved) {
+            nextPending.whereImStuck = nextVal;
+            pendingReview = true;
+          } else {
+            setValues.whereImStuck = nextVal;
+          }
+        }
+      }
+      if (patch.partnershipOffer !== undefined) {
+        const nextVal = normalizeOptionalText(patch.partnershipOffer);
+        if (nextVal !== existing.partnershipOffer) {
+          if (isApproved) {
+            nextPending.partnershipOffer = nextVal;
+            pendingReview = true;
+          } else {
+            setValues.partnershipOffer = nextVal;
+          }
+        }
+      }
+      if (patch.partnershipSeek !== undefined) {
+        const nextVal = normalizeOptionalText(patch.partnershipSeek);
+        if (nextVal !== existing.partnershipSeek) {
+          if (isApproved) {
+            nextPending.partnershipSeek = nextVal;
+            pendingReview = true;
+          } else {
+            setValues.partnershipSeek = nextVal;
+          }
+        }
       }
 
       if (pendingReview) {
@@ -992,6 +1084,21 @@ export function createSqliteStoreRepository(db: AppDatabase): StoreRepository {
         }
         if (pending?.demoUrl !== undefined) {
           setValues.demoUrl = pending.demoUrl;
+        }
+        if (pending?.productStage !== undefined) {
+          setValues.productStage = normalizeProductStage(pending.productStage);
+        }
+        if (pending?.whatILearned !== undefined) {
+          setValues.whatILearned = normalizeOptionalText(pending.whatILearned);
+        }
+        if (pending?.whereImStuck !== undefined) {
+          setValues.whereImStuck = normalizeOptionalText(pending.whereImStuck);
+        }
+        if (pending?.partnershipOffer !== undefined) {
+          setValues.partnershipOffer = normalizeOptionalText(pending.partnershipOffer);
+        }
+        if (pending?.partnershipSeek !== undefined) {
+          setValues.partnershipSeek = normalizeOptionalText(pending.partnershipSeek);
         }
 
         db.update(saasStores).set(setValues).where(eq(saasStores.id, storeId)).run();

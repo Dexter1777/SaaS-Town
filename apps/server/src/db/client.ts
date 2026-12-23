@@ -12,6 +12,7 @@ import {
   CREATE_REPORTS_TABLE_SQL,
   CREATE_SAAS_STORES_TABLE_SQL,
   CREATE_USER_BLOCKS_TABLE_SQL,
+  CREATE_USER_TOPICS_TABLE_SQL,
 } from './schema.js';
 
 export const DEFAULT_DATABASE_PATH = './data/saas-town.sqlite';
@@ -74,6 +75,49 @@ function ensureSaasStoresColumns(sqlite: Database.Database): void {
   if (!existing.has('facade_style')) {
     sqlite.exec("ALTER TABLE saas_stores ADD COLUMN facade_style TEXT NOT NULL DEFAULT 'brick';");
   }
+  if (!existing.has('product_stage')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN product_stage TEXT;');
+  }
+  if (!existing.has('what_i_learned')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN what_i_learned TEXT;');
+  }
+  if (!existing.has('where_im_stuck')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN where_im_stuck TEXT;');
+  }
+  if (!existing.has('partnership_offer')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN partnership_offer TEXT;');
+  }
+  if (!existing.has('partnership_seek')) {
+    sqlite.exec('ALTER TABLE saas_stores ADD COLUMN partnership_seek TEXT;');
+  }
+}
+
+function ensurePlazaColumns(sqlite: Database.Database): void {
+  const reqColumns = sqlite.pragma('table_info(plaza_requests)') as TableColumnInfo[];
+  const existingReq = new Set(reqColumns.map((col) => col.name));
+  if (!existingReq.has('kind')) {
+    sqlite.exec("ALTER TABLE plaza_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'procurando';");
+  }
+  if (!existingReq.has('topic')) {
+    sqlite.exec("ALTER TABLE plaza_requests ADD COLUMN topic TEXT NOT NULL DEFAULT 'outros';");
+  }
+  if (!existingReq.has('status')) {
+    sqlite.exec("ALTER TABLE plaza_requests ADD COLUMN status TEXT NOT NULL DEFAULT 'open';");
+  }
+  if (!existingReq.has('helpful_reply_id')) {
+    sqlite.exec('ALTER TABLE plaza_requests ADD COLUMN helpful_reply_id TEXT;');
+  }
+
+  const replyColumns = sqlite.pragma('table_info(plaza_request_replies)') as TableColumnInfo[];
+  const existingReply = new Set(replyColumns.map((col) => col.name));
+  if (!existingReply.has('is_helpful')) {
+    sqlite.exec(
+      'ALTER TABLE plaza_request_replies ADD COLUMN is_helpful INTEGER NOT NULL DEFAULT 0;',
+    );
+  }
+  if (!existingReply.has('marked_helpful_at')) {
+    sqlite.exec('ALTER TABLE plaza_request_replies ADD COLUMN marked_helpful_at TEXT;');
+  }
 }
 
 function ensureReportsColumns(sqlite: Database.Database): void {
@@ -110,6 +154,8 @@ export function createDatabase(
   sqlite.exec(CREATE_ACTIVE_LOT_UNIQUE_INDEX_SQL);
   sqlite.exec(CREATE_PHASE2_TABLES_SQL);
   sqlite.exec(CREATE_PHASE3_TABLES_SQL);
+  ensurePlazaColumns(sqlite);
+  sqlite.exec(CREATE_USER_TOPICS_TABLE_SQL);
   sqlite.exec(CREATE_PHASE4_TABLES_SQL);
   sqlite.exec(CREATE_USER_BLOCKS_TABLE_SQL);
   sqlite.exec(CREATE_REPORTS_TABLE_SQL);

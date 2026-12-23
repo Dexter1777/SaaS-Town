@@ -23,6 +23,10 @@ import {
 import { type AuthRepository, createSqliteAuthRepository } from './db/authRepository.js';
 import { createDatabase } from './db/client.js';
 import {
+  type CommunityRepository,
+  createSqliteCommunityRepository,
+} from './db/communityRepository.js';
+import {
   createSqliteInteractionRepository,
   type InteractionRepository,
 } from './db/interactionRepository.js';
@@ -35,6 +39,7 @@ import { attachSocketServer, type RealtimeController } from './realtime/socketSe
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBadgeRoutes } from './routes/badge.js';
+import { registerCommunityRoutes } from './routes/community.js';
 import { registerFounderRoutes } from './routes/founder.js';
 import { registerInteractionsRoutes } from './routes/interactions.js';
 import { registerOpenGraphRoutes } from './routes/openGraph.js';
@@ -69,6 +74,7 @@ export interface BuildAppOptions {
   authRepo?: AuthRepository;
   interactionRepo?: InteractionRepository;
   plazaRepo?: PlazaRepository;
+  communityRepo?: CommunityRepository;
   emailService?: EmailService;
   databasePath?: string;
   uploadsDir?: string;
@@ -91,6 +97,7 @@ export interface BuiltAppContext {
   authRepo: AuthRepository;
   interactionRepo: InteractionRepository;
   plazaRepo: PlazaRepository;
+  communityRepo: CommunityRepository;
   emailService: EmailService;
   billboardService: BillboardService;
   realtime: RealtimeController | null;
@@ -171,6 +178,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   let authRepo: AuthRepository;
   let interactionRepo: InteractionRepository;
   let plazaRepo: PlazaRepository;
+  let communityRepo: CommunityRepository;
   let closeDb: (() => void) | null = null;
 
   if (
@@ -178,13 +186,15 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     options.safetyRepo &&
     options.authRepo &&
     options.interactionRepo &&
-    options.plazaRepo
+    options.plazaRepo &&
+    options.communityRepo
   ) {
     storeRepo = options.storeRepo;
     safetyRepo = options.safetyRepo;
     authRepo = options.authRepo;
     interactionRepo = options.interactionRepo;
     plazaRepo = options.plazaRepo;
+    communityRepo = options.communityRepo;
   } else {
     const dbClient = createDatabase(options.databasePath);
     storeRepo = options.storeRepo ?? createSqliteStoreRepository(dbClient.db);
@@ -193,6 +203,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     authRepo = options.authRepo ?? createSqliteAuthRepository(dbClient.db);
     interactionRepo = options.interactionRepo ?? createSqliteInteractionRepository(dbClient.db);
     plazaRepo = options.plazaRepo ?? createSqlitePlazaRepository(dbClient.db);
+    communityRepo = options.communityRepo ?? createSqliteCommunityRepository(dbClient.db);
     closeDb = dbClient.close;
   }
 
@@ -215,6 +226,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
           storeRepo,
           safetyRepo,
           authRepo,
+          communityRepo,
           cookieSecret,
           features,
           initialUnlockedBlocks,
@@ -310,6 +322,21 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
   registerPlazaRoutes(app, {
     authRepo,
     plazaRepo,
+    onHelpfulCountChanged: realtime
+      ? (userId) => realtime.refreshUserCommunityProfile(userId)
+      : undefined,
+  });
+  registerCommunityRoutes(app, {
+    authRepo,
+    communityRepo,
+    safetyRepo,
+    cookieSecret,
+    listOnlineAuthenticatedPlayers: realtime
+      ? () => realtime.listOnlineAuthenticatedPlayers()
+      : undefined,
+    onUserTopicsUpdated: realtime
+      ? (userId) => realtime.refreshUserCommunityProfile(userId)
+      : undefined,
   });
   registerVoiceRoutes(app);
   registerBadgeRoutes(app, {
@@ -373,6 +400,7 @@ export async function buildAppWithContext(options: BuildAppOptions = {}): Promis
     authRepo,
     interactionRepo,
     plazaRepo,
+    communityRepo,
     emailService,
     billboardService,
     realtime,

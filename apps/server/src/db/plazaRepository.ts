@@ -1,15 +1,34 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  CreatePlazaEventInput,
-  CreatePlazaReplyInput,
-  CreatePlazaRequestInput,
-  PlazaEventItem,
-  PlazaRequestItem,
-  PlazaRequestReplyItem,
+import {
+  type CommunityTopic,
+  type CreatePlazaEventInput,
+  type CreatePlazaReplyInput,
+  type CreatePlazaRequestInput,
+  type HelpRequestKind,
+  type HelpRequestStatus,
+  isValidCommunityTopic,
+  isValidHelpRequestKind,
+  type PlazaEventItem,
+  type PlazaRequestItem,
+  type PlazaRequestReplyItem,
+  type UserRole,
 } from '@saas-town/shared';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type { AppDatabase } from './client.js';
 import { plazaEvents, plazaRequestReplies, plazaRequests, saasStores, users } from './schema.js';
+
+export interface PlazaRequestFilters {
+  category?: string;
+  kind?: HelpRequestKind;
+  topic?: CommunityTopic;
+  unanswered?: boolean;
+}
+
+export interface MarkHelpfulResult {
+  request: PlazaRequestItem;
+  helpfulAuthorId: string;
+  previousHelpfulAuthorId: string | null;
+}
 
 export class PlazaConstraintError extends Error {
   readonly statusCode: number;
@@ -22,13 +41,24 @@ export class PlazaConstraintError extends Error {
 }
 
 export interface PlazaRepository {
-  listRequests(category?: string): Promise<PlazaRequestItem[]>;
+  listRequests(filters?: PlazaRequestFilters | string): Promise<PlazaRequestItem[]>;
   createRequest(authorId: string, input: CreatePlazaRequestInput): Promise<PlazaRequestItem>;
   createReply(
     requestId: string,
     authorId: string,
     input: CreatePlazaReplyInput,
   ): Promise<PlazaRequestReplyItem>;
+  markReplyHelpful(
+    requestId: string,
+    replyId: string,
+    actorUserId: string,
+  ): Promise<MarkHelpfulResult>;
+  updateRequestStatus(
+    requestId: string,
+    status: HelpRequestStatus,
+    actorUserId: string,
+    actorRole: UserRole,
+  ): Promise<PlazaRequestItem>;
   hideRequest(id: string): Promise<boolean>;
   hideReply(id: string): Promise<boolean>;
   listEvents(): Promise<PlazaEventItem[]>;
@@ -94,10 +124,37 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
     return map;
   };
 
+  const loadHelpfulCountsMap = (): Map<string, number> => {
+    const rows = db
+      .select({
+        authorId: plazaRequestReplies.authorId,
+        total: sql<number>`count(*)`,
+      })
+      .from(plazaRequestReplies)
+      .innerJoin(plazaRequests, eq(plazaRequests.id, plazaRequestReplies.requestId))
+      .where(
+        and(
+          eq(plazaRequestReplies.isHelpful, true),
+          eq(plazaRequestReplies.isHidden, false),
+          eq(plazaRequests.isHidden, false),
+          ne(plazaRequestReplies.authorId, plazaRequests.authorId),
+        ),
+      )
+      .groupBy(plazaRequestReplies.authorId)
+      .all();
+
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      map.set(row.authorId, Number(row.total));
+    }
+    return map;
+  };
+
   const mapReply = (
     row: typeof plazaRequestReplies.$inferSelect,
     userNames: Map<string, string>,
     stores: Map<string, { id: string; slug: string; name: string }>,
+    helpfulCounts: Map<string, number>,
   ): PlazaRequestReplyItem => {
     const store = row.storeId ? stores.get(row.storeId) : undefined;
     return {
@@ -110,30 +167,83 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
       storeName: store?.name ?? null,
       message: row.message,
       createdAt: row.createdAt,
+      isHelpful: row.isHelpful,
+      markedHelpfulAt: row.markedHelpfulAt ?? null,
+      authorHelpfulCount: helpfulCounts.get(row.authorId) ?? 0,
     };
   };
 
+  const mapRequestRow = (
+    row: typeof plazaRequests.$inferSelect,
+    userNames: Map<string, string>,
+    replies: PlazaRequestReplyItem[],
+  ): PlazaRequestItem => ({
+    id: row.id,
+    authorId: row.authorId,
+    authorName: userNames.get(row.authorId) ?? 'Visitante',
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    kind: isValidHelpRequestKind(row.kind) ? row.kind : 'procurando',
+    topic: isValidCommunityTopic(row.topic) ? row.topic : 'outros',
+    status: row.status === 'resolved' ? 'resolved' : 'open',
+    helpfulReplyId: row.helpfulReplyId ?? null,
+    createdAt: row.createdAt,
+    replies,
+  });
+
+  const loadSingleRequest = (requestId: string): PlazaRequestItem | null => {
+    const row = db
+      .select()
+      .from(plazaRequests)
+      .where(and(eq(plazaRequests.id, requestId), eq(plazaRequests.isHidden, false)))
+      .get();
+    if (!row) {
+      return null;
+    }
+    const userNames = loadUserNameMap();
+    const stores = loadStoreMap();
+    const helpfulCounts = loadHelpfulCountsMap();
+    const replyRows = db
+      .select()
+      .from(plazaRequestReplies)
+      .where(
+        and(eq(plazaRequestReplies.requestId, requestId), eq(plazaRequestReplies.isHidden, false)),
+      )
+      .orderBy(asc(plazaRequestReplies.createdAt))
+      .all();
+    return mapRequestRow(
+      row,
+      userNames,
+      replyRows.map((reply) => mapReply(reply, userNames, stores, helpfulCounts)),
+    );
+  };
+
   return {
-    async listRequests(category) {
-      const normalizedCategory = category?.trim();
-      const requestRows = normalizedCategory
-        ? db
-            .select()
-            .from(plazaRequests)
-            .where(
-              and(
-                eq(plazaRequests.isHidden, false),
-                eq(plazaRequests.category, normalizedCategory),
-              ),
-            )
-            .orderBy(desc(plazaRequests.createdAt))
-            .all()
-        : db
-            .select()
-            .from(plazaRequests)
-            .where(eq(plazaRequests.isHidden, false))
-            .orderBy(desc(plazaRequests.createdAt))
-            .all();
+    async listRequests(filtersOrCategory) {
+      const filters: PlazaRequestFilters =
+        typeof filtersOrCategory === 'string'
+          ? { category: filtersOrCategory }
+          : (filtersOrCategory ?? {});
+
+      const conditions: SQL[] = [eq(plazaRequests.isHidden, false)];
+      const normalizedCategory = filters.category?.trim();
+      if (normalizedCategory) {
+        conditions.push(eq(plazaRequests.category, normalizedCategory));
+      }
+      if (filters.kind) {
+        conditions.push(eq(plazaRequests.kind, filters.kind));
+      }
+      if (filters.topic) {
+        conditions.push(eq(plazaRequests.topic, filters.topic));
+      }
+
+      const requestRows = db
+        .select()
+        .from(plazaRequests)
+        .where(and(...conditions))
+        .orderBy(desc(plazaRequests.createdAt))
+        .all();
 
       if (requestRows.length === 0) {
         return [];
@@ -148,29 +258,32 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
 
       const userNames = loadUserNameMap();
       const stores = loadStoreMap();
+      const helpfulCounts = loadHelpfulCountsMap();
       const repliesByRequest = new Map<string, PlazaRequestReplyItem[]>();
 
       for (const reply of replyRows) {
         const list = repliesByRequest.get(reply.requestId) ?? [];
-        list.push(mapReply(reply, userNames, stores));
+        list.push(mapReply(reply, userNames, stores, helpfulCounts));
         repliesByRequest.set(reply.requestId, list);
       }
 
-      return requestRows.map((row) => ({
-        id: row.id,
-        authorId: row.authorId,
-        authorName: userNames.get(row.authorId) ?? 'Visitante',
-        title: row.title,
-        description: row.description,
-        category: row.category,
-        createdAt: row.createdAt,
-        replies: repliesByRequest.get(row.id) ?? [],
-      }));
+      const mapped = requestRows.map((row) =>
+        mapRequestRow(row, userNames, repliesByRequest.get(row.id) ?? []),
+      );
+
+      if (filters.unanswered) {
+        return mapped.filter((item) => item.replies.length === 0);
+      }
+      return mapped;
     },
 
     async createRequest(authorId, input) {
       const id = randomUUID();
       const createdAt = new Date().toISOString();
+      const kind: HelpRequestKind =
+        input.kind && isValidHelpRequestKind(input.kind) ? input.kind : 'procurando';
+      const topic: CommunityTopic =
+        input.topic && isValidCommunityTopic(input.topic) ? input.topic : 'outros';
 
       db.insert(plazaRequests)
         .values({
@@ -179,6 +292,10 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
           title: input.title.trim(),
           description: input.description.trim(),
           category: input.category?.trim() || null,
+          kind,
+          topic,
+          status: 'open',
+          helpfulReplyId: null,
           isHidden: false,
           createdAt,
         })
@@ -197,6 +314,10 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
         title: input.title.trim(),
         description: input.description.trim(),
         category: input.category?.trim() || null,
+        kind,
+        topic,
+        status: 'open',
+        helpfulReplyId: null,
         createdAt,
         replies: [],
       };
@@ -261,7 +382,105 @@ export function createSqlitePlazaRepository(db: AppDatabase): PlazaRepository {
         throw new Error('Failed to load created reply');
       }
 
-      return mapReply(inserted, loadUserNameMap(), loadStoreMap());
+      return mapReply(inserted, loadUserNameMap(), loadStoreMap(), loadHelpfulCountsMap());
+    },
+
+    async markReplyHelpful(requestId, replyId, actorUserId) {
+      const targetRequest = db
+        .select()
+        .from(plazaRequests)
+        .where(and(eq(plazaRequests.id, requestId), eq(plazaRequests.isHidden, false)))
+        .get();
+      if (!targetRequest) {
+        throw new PlazaConstraintError('Pedido nao encontrado.', 404);
+      }
+      if (targetRequest.authorId !== actorUserId) {
+        throw new PlazaConstraintError(
+          'Apenas o autor do pedido pode marcar a resposta útil.',
+          403,
+        );
+      }
+
+      const targetReply = db
+        .select()
+        .from(plazaRequestReplies)
+        .where(
+          and(
+            eq(plazaRequestReplies.id, replyId),
+            eq(plazaRequestReplies.requestId, requestId),
+            eq(plazaRequestReplies.isHidden, false),
+          ),
+        )
+        .get();
+      if (!targetReply) {
+        throw new PlazaConstraintError('Resposta nao encontrada neste pedido.', 404);
+      }
+      if (targetReply.authorId === targetRequest.authorId) {
+        throw new PlazaConstraintError('Você não pode marcar sua própria resposta como útil.', 400);
+      }
+
+      let previousHelpfulAuthorId: string | null = null;
+      const now = new Date().toISOString();
+
+      db.transaction((tx) => {
+        if (targetRequest.helpfulReplyId && targetRequest.helpfulReplyId !== replyId) {
+          const prev = tx
+            .select({ authorId: plazaRequestReplies.authorId })
+            .from(plazaRequestReplies)
+            .where(eq(plazaRequestReplies.id, targetRequest.helpfulReplyId))
+            .get();
+          previousHelpfulAuthorId = prev?.authorId ?? null;
+        }
+
+        tx.update(plazaRequestReplies)
+          .set({ isHelpful: false, markedHelpfulAt: null })
+          .where(eq(plazaRequestReplies.requestId, requestId))
+          .run();
+
+        tx.update(plazaRequestReplies)
+          .set({ isHelpful: true, markedHelpfulAt: now })
+          .where(eq(plazaRequestReplies.id, replyId))
+          .run();
+
+        tx.update(plazaRequests)
+          .set({ helpfulReplyId: replyId, status: 'resolved' })
+          .where(eq(plazaRequests.id, requestId))
+          .run();
+      });
+
+      const reloaded = loadSingleRequest(requestId);
+      if (!reloaded) {
+        throw new PlazaConstraintError('Pedido nao encontrado.', 404);
+      }
+      return {
+        request: reloaded,
+        helpfulAuthorId: targetReply.authorId,
+        previousHelpfulAuthorId,
+      };
+    },
+
+    async updateRequestStatus(requestId, status, actorUserId, actorRole) {
+      const targetRequest = db
+        .select()
+        .from(plazaRequests)
+        .where(and(eq(plazaRequests.id, requestId), eq(plazaRequests.isHidden, false)))
+        .get();
+      if (!targetRequest) {
+        throw new PlazaConstraintError('Pedido nao encontrado.', 404);
+      }
+      if (targetRequest.authorId !== actorUserId && actorRole !== 'admin') {
+        throw new PlazaConstraintError(
+          'Apenas o autor do pedido ou um admin pode alterar o status.',
+          403,
+        );
+      }
+
+      db.update(plazaRequests).set({ status }).where(eq(plazaRequests.id, requestId)).run();
+      const reloaded = loadSingleRequest(requestId);
+      if (!reloaded) {
+        throw new PlazaConstraintError('Pedido nao encontrado.', 404);
+      }
+      return reloaded;
     },
 
     async hideRequest(id) {

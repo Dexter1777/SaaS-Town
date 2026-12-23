@@ -1,4 +1,6 @@
 import {
+  COMMUNITY_TOPICS,
+  HELP_REQUEST_KINDS,
   PLAZA_EVENT_DESC_MAX,
   PLAZA_EVENT_TITLE_MAX,
   PLAZA_REPLY_MAX,
@@ -14,12 +16,25 @@ import { createRateLimiter } from '../services/rateLimit.js';
 
 const requestsQuerySchema = z.object({
   category: z.string().trim().max(40).optional(),
+  kind: z.enum(HELP_REQUEST_KINDS).optional(),
+  topic: z.enum(COMMUNITY_TOPICS).optional(),
+  unanswered: z.enum(['true', 'false']).optional(),
 });
 
 const createRequestSchema = z.object({
   title: z.string().trim().min(3).max(PLAZA_REQUEST_TITLE_MAX),
   description: z.string().trim().min(5).max(PLAZA_REQUEST_DESC_MAX),
   category: z.string().trim().max(40).nullable().optional(),
+  kind: z.enum(HELP_REQUEST_KINDS).optional(),
+  topic: z.enum(COMMUNITY_TOPICS).optional(),
+});
+
+const markHelpfulSchema = z.object({
+  replyId: z.string().trim().min(1).max(128),
+});
+
+const updateStatusSchema = z.object({
+  status: z.enum(['open', 'resolved']),
 });
 
 const createReplySchema = z.object({
@@ -42,18 +57,24 @@ const idParamsSchema = z.object({
 export interface PlazaRoutesOptions {
   authRepo: AuthRepository;
   plazaRepo: PlazaRepository;
+  onHelpfulCountChanged?: (userId: string) => Promise<void> | void;
 }
 
 export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOptions): void {
-  const { authRepo, plazaRepo } = options;
+  const { authRepo, plazaRepo, onHelpfulCountChanged } = options;
   const writeLimiter = createRateLimiter({ max: 15, windowMs: 60_000 });
 
   app.get('/api/plaza/requests', async (request, reply) => {
     const parsed = requestsQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'Filtro de categoria invalido.' });
+      return reply.code(400).send({ error: 'Filtros do mural invalidos.' });
     }
-    const requests = await plazaRepo.listRequests(parsed.data.category);
+    const requests = await plazaRepo.listRequests({
+      category: parsed.data.category,
+      kind: parsed.data.kind,
+      topic: parsed.data.topic,
+      unanswered: parsed.data.unanswered === 'true',
+    });
     return { requests };
   });
 
@@ -101,6 +122,82 @@ export function registerPlazaRoutes(app: FastifyInstance, options: PlazaRoutesOp
     try {
       const created = await plazaRepo.createReply(params.data.id, user.id, parsed.data);
       return reply.code(201).send({ reply: created });
+    } catch (error) {
+      if (error instanceof PlazaConstraintError) {
+        return reply.code(error.statusCode).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/plaza/requests/:id/helpful', async (request, reply) => {
+    const user = await requireAuth(request, reply, authRepo);
+    if (!user) {
+      return;
+    }
+
+    const limit = writeLimiter.check(`plaza-helpful:${user.id}`);
+    if (!limit.allowed) {
+      return reply.code(429).send({ error: 'Muitas acoes seguidas. Aguarde um instante.' });
+    }
+
+    const params = idParamsSchema.safeParse(request.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'ID de pedido invalido.' });
+    }
+
+    const parsed = markHelpfulSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Informe replyId valido.' });
+    }
+
+    try {
+      const result = await plazaRepo.markReplyHelpful(params.data.id, parsed.data.replyId, user.id);
+      if (
+        result.previousHelpfulAuthorId &&
+        result.previousHelpfulAuthorId !== result.helpfulAuthorId
+      ) {
+        await onHelpfulCountChanged?.(result.previousHelpfulAuthorId);
+      }
+      await onHelpfulCountChanged?.(result.helpfulAuthorId);
+      return { request: result.request };
+    } catch (error) {
+      if (error instanceof PlazaConstraintError) {
+        return reply.code(error.statusCode).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/api/plaza/requests/:id/status', async (request, reply) => {
+    const user = await requireAuth(request, reply, authRepo);
+    if (!user) {
+      return;
+    }
+
+    const limit = writeLimiter.check(`plaza-status:${user.id}`);
+    if (!limit.allowed) {
+      return reply.code(429).send({ error: 'Muitas acoes seguidas. Aguarde um instante.' });
+    }
+
+    const params = idParamsSchema.safeParse(request.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'ID de pedido invalido.' });
+    }
+
+    const parsed = updateStatusSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Status invalido (use open ou resolved).' });
+    }
+
+    try {
+      const updated = await plazaRepo.updateRequestStatus(
+        params.data.id,
+        parsed.data.status,
+        user.id,
+        user.role,
+      );
+      return { request: updated };
     } catch (error) {
       if (error instanceof PlazaConstraintError) {
         return reply.code(error.statusCode).send({ error: error.message });

@@ -65,6 +65,7 @@ import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { resolveSocketClientIp } from '../config/features.js';
 import type { AuthRepository } from '../db/authRepository.js';
+import type { CommunityRepository } from '../db/communityRepository.js';
 import type { SafetyRepository } from '../db/safetyRepository.js';
 import type { StoreRepository } from '../db/storeRepository.js';
 import { SESSION_COOKIE_NAME } from '../middleware/auth.js';
@@ -191,6 +192,7 @@ export interface JoinIdentityContext {
 export interface RealtimeHandlersOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
+  communityRepo?: CommunityRepository;
   transport: RealtimeTransport;
   features?: FeatureFlags;
   initialUnlockedBlocks?: TownBlockRecord[];
@@ -206,6 +208,8 @@ export interface RealtimeHandlers {
   getChatMessageById: (id: string) => BufferedChatMessage | undefined;
   getActorIpHash: (actorKey: string) => string | null;
   kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
+  refreshUserCommunityProfile: (userId: string) => Promise<void>;
+  listOnlineAuthenticatedPlayers: () => PlayerRecord[];
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   handleJoin: (
     socketId: string,
@@ -232,7 +236,7 @@ export interface RealtimeHandlers {
 }
 
 export function createRealtimeHandlers(options: RealtimeHandlersOptions): RealtimeHandlers {
-  const { storeRepo, safetyRepo, transport } = options;
+  const { storeRepo, safetyRepo, communityRepo, transport } = options;
   const now = options.now ?? (() => Date.now());
   const registry = new PlayerRegistry();
   const chatService = new ChatService();
@@ -483,6 +487,19 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
 
       const safeSpawn = clampPositionToBounds(roomCtx.spawn, roomCtx.bounds);
 
+      let offerTopics: PlayerRecord['offerTopics'];
+      let needTopics: PlayerRecord['needTopics'];
+      let helpfulRepliesCount: number | undefined;
+      if (authUser && communityRepo) {
+        const [topics, helpfulCount] = await Promise.all([
+          communityRepo.getUserTopics(authUser.id),
+          communityRepo.countHelpfulRepliesForUser(authUser.id),
+        ]);
+        offerTopics = topics.offer;
+        needTopics = topics.need;
+        helpfulRepliesCount = helpfulCount;
+      }
+
       const record = registry.upsert({
         socketId,
         actorKey,
@@ -497,6 +514,9 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
         lastMoveAtMs: now(),
         authUser,
         ipHash: ctx.ipHash,
+        offerTopics,
+        needTopics,
+        helpfulRepliesCount,
       });
 
       await transport.joinRoom(socketId, targetRoom);
@@ -1003,6 +1023,42 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     emitOnlineCount(removed.roomId);
   };
 
+  const refreshUserCommunityProfile = async (userId: string): Promise<void> => {
+    if (!communityRepo) {
+      return;
+    }
+    const matching = registry
+      .listAllAuthenticated()
+      .filter((record) => record.authUser?.id === userId);
+    if (matching.length === 0) {
+      return;
+    }
+    const [topics, helpfulCount] = await Promise.all([
+      communityRepo.getUserTopics(userId),
+      communityRepo.countHelpfulRepliesForUser(userId),
+    ]);
+    for (const record of matching) {
+      record.offerTopics = topics.offer;
+      record.needTopics = topics.need;
+      record.helpfulRepliesCount = helpfulCount;
+      transport.emitToRoom(record.roomId, 'player:profile_updated', registry.toSnapshot(record));
+    }
+  };
+
+  const listOnlineAuthenticatedPlayers = (): PlayerRecord[] => {
+    const seenUsers = new Set<string>();
+    const unique: PlayerRecord[] = [];
+    for (const record of registry.listAllAuthenticated()) {
+      const userId = record.authUser?.id;
+      if (!userId || seenUsers.has(userId)) {
+        continue;
+      }
+      seenUsers.add(userId);
+      unique.push(record);
+    }
+    return unique;
+  };
+
   return {
     registry,
     voiceManager,
@@ -1012,6 +1068,8 @@ export function createRealtimeHandlers(options: RealtimeHandlersOptions): Realti
     getChatMessageById: (id) => chatService.getMessageById(id),
     getActorIpHash,
     kickActorSockets,
+    refreshUserCommunityProfile,
+    listOnlineAuthenticatedPlayers,
     notifyBlockUpdated,
     handleJoin,
     handleMove,
@@ -1030,6 +1088,7 @@ export interface SocketServerOptions {
   storeRepo: StoreRepository;
   safetyRepo: SafetyRepository;
   authRepo?: AuthRepository;
+  communityRepo?: CommunityRepository;
   cookieSecret: string;
   features?: FeatureFlags;
   initialUnlockedBlocks?: TownBlockRecord[];
@@ -1044,6 +1103,8 @@ export interface RealtimeController {
   getChatMessageById: (id: string) => BufferedChatMessage | undefined;
   getActorIpHash: (actorKey: string) => string | null;
   kickActorSockets: (actorKey: string, payload: ModerationKickedPayload) => number;
+  refreshUserCommunityProfile: (userId: string) => Promise<void>;
+  listOnlineAuthenticatedPlayers: () => PlayerRecord[];
   notifyBlockUpdated: (actorA: string, actorB: string) => Promise<void>;
   emitStoreCreated: (store: PublicStoreDetail) => void;
   emitStoreUpdated: (store: PublicStoreDetail) => void;
@@ -1057,7 +1118,8 @@ export function attachSocketServer(
   app: FastifyInstance,
   options: SocketServerOptions,
 ): RealtimeController {
-  const { allowedOrigins, storeRepo, safetyRepo, authRepo, cookieSecret, features } = options;
+  const { allowedOrigins, storeRepo, safetyRepo, authRepo, communityRepo, cookieSecret, features } =
+    options;
   const normalizeOrigin = (origin: string): string => origin.replace(/\/+$/, '');
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
@@ -1102,6 +1164,7 @@ export function attachSocketServer(
   const handlers = createRealtimeHandlers({
     storeRepo,
     safetyRepo,
+    communityRepo,
     transport,
     features,
     initialUnlockedBlocks: options.initialUnlockedBlocks,
@@ -1239,6 +1302,8 @@ export function attachSocketServer(
     getChatMessageById: handlers.getChatMessageById,
     getActorIpHash: handlers.getActorIpHash,
     kickActorSockets: handlers.kickActorSockets,
+    refreshUserCommunityProfile: handlers.refreshUserCommunityProfile,
+    listOnlineAuthenticatedPlayers: handlers.listOnlineAuthenticatedPlayers,
     notifyBlockUpdated: handlers.notifyBlockUpdated,
     emitStoreCreated: (store) => {
       io.emit('store:created', { store });

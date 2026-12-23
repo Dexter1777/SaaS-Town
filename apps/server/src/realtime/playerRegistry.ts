@@ -183,6 +183,16 @@ export class PlayerRegistry {
     return records;
   }
 
+  listAllAuthenticated(): PlayerRecord[] {
+    const list: PlayerRecord[] = [];
+    for (const record of this.playersBySocket.values()) {
+      if (record.authUser) {
+        list.push(record);
+      }
+    }
+    return list;
+  }
+
   getRoomCount(roomId: RoomId): number {
     return this.roomSockets.get(roomId)?.size ?? 0;
   }
@@ -203,6 +213,11 @@ export class PlayerRegistry {
       isMoving: record.isMoving,
       roomId: record.roomId,
       serverRole: record.authUser ? record.authUser.role : null,
+      ...(record.offerTopics !== undefined ? { offerTopics: record.offerTopics } : {}),
+      ...(record.needTopics !== undefined ? { needTopics: record.needTopics } : {}),
+      ...(record.helpfulRepliesCount !== undefined
+        ? { helpfulRepliesCount: record.helpfulRepliesCount }
+        : {}),
     };
   }
 
